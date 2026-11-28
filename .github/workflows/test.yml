@@ -23,10 +23,23 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
       - name: Tier 1 — workspace suite + examples
         run: make test
+
+      - name: Clippy — deny-level lints over every target
+        run: make clippy
+
+      - name: Substrate docs.rs content
+        run: make docs-check
 
       - uses: oven-sh/setup-bun@v2
 
       - name: No comments in ForgeDB's own source
         run: make comment-check
+
+      - name: Branch-hygiene guard scenarios
+        run: make branch-hygiene-test

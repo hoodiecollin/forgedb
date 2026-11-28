@@ -151,14 +151,37 @@ extension-package:
 	cd $(EXTENSION) && $(BUN) install && $(BUN) run package
 	@echo "Packaged: $(EXTENSION)/forgedb-*.vsix"
 
-.PHONY: test test-ignored comment-check
+.PHONY: test test-ignored comment-check clippy docs-check
+
+SUBSTRATE_DOC_CRATES := forgedb-types forgedb-storage forgedb-storage-native forgedb-wal \
+  forgedb-changefeed forgedb-auth forgedb-query-params forgedb-compaction forgedb-txn \
+  forgedb-coordinator
 
 comment-check:
+	@$(BUN) scripts/strip-comments.ts --self-test
 	@$(BUN) scripts/strip-comments.ts --check
 
+docs-check:
+	@for c in $(SUBSTRATE_DOC_CRATES); do \
+	  echo "docs-check: $$c"; \
+	  cargo rustdoc -q -p $$c --all-features -- -D missing_docs -D rustdoc::broken_intra_doc_links || exit 1; \
+	  cargo test -q --doc -p $$c --all-features 2>&1 | grep -q '^running 0 tests' \
+	    || { echo "$$c runs doctests; sidecar fences must not execute (#490)"; exit 1; }; \
+	done
+
 test:
+	$(MAKE) goguard
 	cargo test --workspace --no-fail-fast
 	cargo build --workspace --examples
+
+clippy:
+	cargo clippy --workspace --all-targets
+
+goguard:
+	cd tools/goguard && go build -o ../../target/goguard/goguard .
+
+goguard-check:
+	cd tools/goguard && gofmt -l . && go vet ./... && go test ./...
 
 test-ignored:
 	cargo test --workspace --no-fail-fast -- --ignored \
@@ -226,17 +249,6 @@ enum-remap-test:
 scripts-typecheck:
 	@$(BUN) install --cwd scripts
 	@(cd scripts && $(BUN) x tsc --noEmit)
-
-.PHONY: cycle-scope
-
-cycle-scope:
-ifdef PR
-	@$(BUN) scripts/check-cycle-scope.ts --pr $(PR)
-else ifdef ISSUE
-	@$(BUN) scripts/check-cycle-scope.ts --issue $(ISSUE)
-else
-	@echo "usage: make cycle-scope ISSUE=<n[,n...]>   (or PR=<n>)"; exit 2
-endif
 
 .PHONY: branch-hygiene-test branch-hygiene
 

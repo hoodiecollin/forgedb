@@ -38,22 +38,13 @@ fn make_recipe(target: &str) -> String {
 }
 
 fn ignored_tests() -> BTreeSet<String> {
-    let re = Regex::new(r"#\[ignore[^\]]*\]\s*\n\s*(?:pub\s+)?fn\s+(\w+)").unwrap();
-    let dir = repo_root().join("tests");
     let mut out = BTreeSet::new();
-    for entry in std::fs::read_dir(&dir).expect("tests/ is readable") {
-        let path = entry.expect("readable dir entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        let src = std::fs::read_to_string(&path).expect("readable test file");
-        for caps in re.captures_iter(&src) {
-            out.insert(caps[1].to_string());
-        }
+    for src in forgedb_source_guard::RustSource::walk(repo_root().join("tests"), &["common"]) {
+        out.extend(src.fns_with_attr("ignore"));
     }
     assert!(
         !out.is_empty(),
-        "found no #[ignore]d tests — the parser has drifted from the source, and every \
+        "found no #[ignore]d tests — the walk has drifted from the source, and every \
          assertion keyed on this set would now pass vacuously"
     );
     out
@@ -218,7 +209,9 @@ fn s337_the_go_reclose_proves_the_init_check_executes() {
          unreachable (#486):\n{body}"
     );
 
-    let scaffold = read("src/templates.rs");
+    let scaffold = forgedb_source_guard::RustSource::repo_file(repo_root().join("src/templates.rs"))
+        .string_literals()
+        .join("\n");
     let defaults: Vec<&str> = scaffold
         .lines()
         .filter_map(|l| {
@@ -312,6 +305,13 @@ fn the_comment_rule_has_a_place_where_it_can_fail() {
          which prints a count and EXITS ZERO — the report-is-not-a-gate shape (§5.5). \
          Got: {recipe}"
     );
+    assert!(
+        recipe.contains("--self-test"),
+        "`make comment-check` must run the lexer's --self-test first. The fixtures are the \
+         only thing that proves the checker refuses a `#[doc = \"…\"]` literal and keeps a \
+         `#[doc = include_str!(…)]` sidecar (#490); bun is installed after `make test` in \
+         CI, so no cargo test can spawn them. Got: {recipe}"
+    );
 
     let cmd = run_command("test.yml", "No comments in ForgeDB's own source");
     assert!(
@@ -326,6 +326,43 @@ fn the_comment_rule_has_a_place_where_it_can_fail() {
         "the comment check runs under bun, so test.yml must install it. Without the setup \
          step the job fails on a missing interpreter rather than on a real finding, and \
          the usual repair is to delete the step"
+    );
+}
+
+#[test]
+fn the_substrate_docs_have_a_place_where_they_can_fail() {
+    let recipe = make_recipe("docs-check");
+
+    for needle in [
+        "cargo rustdoc",
+        "-D missing_docs",
+        "-D rustdoc::broken_intra_doc_links",
+        "--all-features",
+        "$(SUBSTRATE_DOC_CRATES)",
+        "cargo test",
+        "--doc",
+        "running 0 tests",
+    ] {
+        assert!(
+            recipe.contains(needle),
+            "`make docs-check` no longer carries `{needle}`. The target is the ONE place a \
+             public substrate item without a sidecar, a stale intra-doc link, a feature-gated \
+             item docs.rs would render undocumented, or a sidecar fence rustdoc would execute \
+             can fail (#490). Got: {recipe}"
+        );
+    }
+
+    let cmd = run_command("test.yml", "Substrate docs.rs content");
+    assert!(
+        cmd.contains("make docs-check"),
+        "test.yml must run `make docs-check`, or the sidecar guards are enforced by memory. \
+         Got: {cmd}"
+    );
+    let wf = unwrap_continuations(&workflow("test.yml"));
+    assert!(
+        !wf.contains("cargo rustdoc"),
+        "test.yml has its own copy of the docs check alongside the make target; the two \
+         will drift"
     );
 }
 
@@ -441,6 +478,59 @@ fn tier_one_runs_the_suite_and_builds_the_examples() {
 }
 
 #[test]
+fn tier_one_runs_clippy_over_every_target() {
+    let recipe = make_recipe("clippy");
+
+    assert!(
+        recipe.contains("cargo clippy --workspace --all-targets"),
+        "`make clippy` must lint every target. The deny-level approx_constant errors lived in \
+         tests and examples for weeks while `--workspace` alone reported clean. Got: {recipe}"
+    );
+    assert!(
+        !recipe.contains("-D warnings"),
+        "`make clippy` gates deny-level lints only; warnings-as-errors is a separate decision \
+         with dozens of pre-existing style warnings behind it. Got: {recipe}"
+    );
+
+    let wf = unwrap_continuations(&workflow("test.yml"));
+    assert!(
+        wf.contains("make clippy"),
+        "test.yml must run `make clippy`. A lint that runs only on a developer's machine is \
+         enforced by whether they remembered"
+    );
+    assert!(
+        !wf.contains("cargo clippy"),
+        "test.yml has its own copy of the clippy command alongside the make target; the two \
+         will drift"
+    );
+}
+
+#[test]
+fn the_codegen_compile_check_is_not_ignored() {
+    let rel = "tests/codegen_compiles_test.rs";
+    let src = forgedb_source_guard::RustSource::repo_file(repo_root().join(rel));
+    let ignored = ignored_tests();
+
+    for name in [
+        "the_generated_core_and_server_type_check_against_the_checkout",
+        "the_check_fails_when_the_emitted_core_does_not_compile",
+    ] {
+        src.fn_named(name).unwrap_or_else(|e| {
+            panic!(
+                "{rel} no longer declares `{name}`: {e}. A rename here silently removes the \
+                 only tier-1 compile of the generated database and api"
+            )
+        });
+        assert!(
+            !ignored.contains(name),
+            "`{name}` is #[ignore]d. Tier 2 already compiles generated code nightly and has \
+             been red for weeks without blocking anything; the point of this test is that it \
+             runs on the PR gate"
+        );
+    }
+}
+
+#[test]
 fn the_nightly_invokes_the_aggregate_target_rather_than_its_own_copy() {
     let cmd = run_command("nightly-ignored.yml", "Tier 2 — the ignored suite");
 
@@ -479,11 +569,10 @@ fn a_failing_nightly_has_the_permission_and_the_condition_to_report() {
     let create = create.split(" fi").next().unwrap_or(create);
 
     assert!(
-        create.contains("--label bugfix"),
-        "the CREATED issue must carry the `bugfix` type label. pm-playbook PM010 requires \
-         exactly one type label per work item, so an unlabelled auto-filed issue turns \
-         `pm-playbook check` red — a new control whose side effect is breaking an existing \
-         one. Got: {create}"
+        create.contains("--label nightly-failure"),
+        "the CREATED issue must carry the `nightly-failure` marker label. The lookup that \
+         finds an existing report searches by that label, so an issue filed without it is \
+         never found again and every failing night opens a duplicate. Got: {create}"
     );
 }
 
@@ -501,7 +590,7 @@ fn the_nightly_checks_out_develop_explicitly() {
 
 #[test]
 fn the_workflows_this_file_guards_still_exist() {
-    for f in ["test.yml", "nightly-ignored.yml", "substrate-reclose.yml"] {
+    for f in ["test.yml", "nightly-ignored.yml", "substrate-reclose.yml", "branch-hygiene.yml"] {
         let p = repo_root().join(".github/workflows").join(f);
         assert!(
             Path::new(&p).exists(),
@@ -880,4 +969,80 @@ fn no_reclose_workflow_passes_a_tombstoned_cli_flag() {
             }
         }
     }
+}
+
+#[test]
+fn the_branch_hygiene_guard_runs_on_both_merge_directions() {
+    let on = trigger_block("branch-hygiene.yml");
+
+    assert!(
+        on.contains("pull_request"),
+        "branch-hygiene.yml must run on pull_request, or the head-branch rule is advice \
+         nobody is checked against. Got: {on}"
+    );
+    assert!(
+        on.contains("main") && on.contains("develop"),
+        "the guard must cover PRs into BOTH `main` and `develop`. Only `main` catches the \
+         release merge and misses the forward merge, whose head would be `main` — deleting \
+         the default branch, which is worse than #487's original symptom. Got: {on}"
+    );
+    assert!(
+        on.contains("push"),
+        "branch-hygiene.yml must also run on push, which is how the develop-existence check \
+         fires at the release merge. Got: {on}"
+    );
+}
+
+#[test]
+fn the_head_guard_invokes_the_script_rather_than_reimplementing_it() {
+    let cmd = run_command("branch-hygiene.yml", "Head branch must be disposable");
+
+    assert!(
+        cmd.contains("scripts/check-branch-hygiene.ts"),
+        "the step must call the script. A second copy of the rule written inline in YAML is \
+         untestable and drifts from the one the scenarios cover, so the guard would pass \
+         while the real rule changed underneath it. Got: {cmd}"
+    );
+    assert!(
+        cmd.contains("pr-head"),
+        "the step must call the `pr-head` subcommand specifically; `branch-exists` exits zero \
+         for a branch that is present and would report green on every PR. Got: {cmd}"
+    );
+}
+
+#[test]
+fn the_existence_check_fires_at_the_merge_and_not_at_the_tag() {
+    let cmd = run_command("branch-hygiene.yml", "develop survived the merge");
+
+    assert!(
+        cmd.contains("branch-exists") && cmd.contains("develop"),
+        "the step must assert `develop` exists by name. Got: {cmd}"
+    );
+
+    let on = trigger_block("branch-hygiene.yml");
+    assert!(
+        !on.contains("tags"),
+        "this check must NOT be tag-triggered. Workflows firing on the same event are \
+         independent, so a tag-triggered check cannot block a tag-triggered release — it \
+         would report after the fact. `push` to main fires at the release merge, which is \
+         when the branch actually disappears. Got: {on}"
+    );
+}
+
+#[test]
+fn the_branch_hygiene_scenarios_have_a_place_where_they_can_fail() {
+    let recipe = make_recipe("branch-hygiene-test");
+    assert!(
+        recipe.contains("check-branch-hygiene.test.ts"),
+        "`make branch-hygiene-test` must run the scenario file. A target that runs something \
+         else reports green while the guard's own rules go uncovered. Got: {recipe}"
+    );
+
+    let cmd = run_command("test.yml", "Branch-hygiene guard scenarios");
+    assert!(
+        cmd.contains("make branch-hygiene-test"),
+        "test.yml must run the scenarios, or they are enforced by memory. The scenarios run \
+         under bun, which test.yml installs only AFTER `make test` — so this step has to sit \
+         with the other bun steps, not with the cargo ones. Got: {cmd}"
+    );
 }

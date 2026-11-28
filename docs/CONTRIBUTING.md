@@ -120,10 +120,9 @@ Before creating bug reports, please check existing issues to avoid duplicates.
 [Links, references, etc.]
 ```
 
-**Design notes & proposals live as issues, not committed files.** A non-trivial change is
-captured in its **gates** — `gate:intent` (what and why, approved by the maintainer) and
-`gate:proof` (the approach, with evidence for every claim it rests on), sub-issues of the work item
-— and we do **not** commit proposal/design documents to the repository. Durable *architecture*
+**Design notes & proposals live as issues, not committed files.** Describe a non-trivial change —
+what and why, and the approach with evidence for every claim it rests on — in its GitHub issue;
+we do **not** commit proposal/design documents to the repository. Durable *architecture*
 reference for shipped features belongs in [`ARCHITECTURE.md`](./ARCHITECTURE.md). This keeps the
 tree free of point-in-time design notes that drift out of sync with the code.
 
@@ -154,6 +153,10 @@ See [Pull Request Process](#pull-request-process) below for detailed guidelines.
 **Required:**
 - Rust 1.96 — pinned in `rust-toolchain.toml`; rustup honours it automatically ([rustup.rs](https://rustup.rs/)).
   The workspace is edition 2024, which requires ≥ 1.85; 1.70 cannot build it.
+- **Go** ([go.dev/dl](https://go.dev/dl/)) — required to run the test suite, not optional.
+  `tools/goguard` parses generated Go through `go/parser` so the identity red line is checked
+  against an AST rather than five substrings. A missing toolchain **fails** the Go guards; it
+  never skips them, because a guard that skips reports green without having evaluated.
 - Git
 
 **Optional but recommended:**
@@ -447,40 +450,14 @@ version, for two reasons.
 crates.io has **one version line per crate**, and the publish gap is defined
 relative to what is currently published — so two cycle branches carrying
 unpublished substrate changes cannot both be measured against it. Whichever
-publishes first silently redefines the other's gap. Separately, the **milestone
-already says when a change ships**; putting a version in the branch name encodes
-that a second time, somewhere harder to query and harder to correct.
+publishes first silently redefines the other's gap.
 
 Keeping it version-agnostic also makes it self-advancing: `develop` means "the
-cycle in flight," so tagging a release turns it into the next cycle with no
+release in progress," so tagging a release turns it into the next one with no
 rename and no workflow edit.
 
-**So what keeps next-cycle work off `develop` is the milestone, not the branch:**
-
-> A PR targeting `develop` may not close an issue milestoned later than the cycle
-> in flight (the lowest open `v*` milestone).
-
-Note the shape — a deny-list on *future* milestones, not an allow-list on the
-current one. Chores, CI fixes and typo PRs close no issue and pass silently, and
-correctly so: work with no issue cannot be next-cycle work, because next-cycle
-work is *defined* by carrying that milestone.
-
-The `Cycle scope` workflow enforces this on PRs to `develop`, which is how core
-work lands (#390), so CI sees it. Run the same check yourself for anything that
-still lands directly:
-
-```bash
-make cycle-scope ISSUE=245        # the issue(s) your branch closes
-make cycle-scope PR=250           # or a PR, as CI does
-```
-
-If it blocks you, the work is not wrong — it is early. Keep the branch, let
-`develop` ship its cycle, then rebase and land it. The only other correct
-response is that the issue was mis-scheduled, in which case move the milestone
-rather than merging past it.
-
-**Work scheduled for a later version** therefore lives on its own branch off
-`develop`, unmerged, carrying its real milestone. Two long-lived branches *are*
+**Work meant for a later release** lives on its own branch off `develop`,
+unmerged, until the current release ships. Two long-lived branches *are*
 legitimate and neither is a second cycle line: a maintenance line cut off a tag
 (`release/v0.4.x`) when a patch is needed after the cycle moved on, and a track
 that cannot merge into the current cycle at all — named for the work
@@ -625,8 +602,7 @@ Closes #123
 
 | Check | Runs on | Blocks? |
 |---|---|---|
-| **`test suite`** — tier 1 (`make test`) | PRs into `develop`/`main`, and pushes to both | **Yes**, on PRs |
-| Cycle-scope gate | PRs into `develop` | Yes |
+| **`test suite`** — tier 1 (`make test`, then `make clippy`) | PRs into `develop`/`main`, and pushes to both | **Yes**, on PRs |
 | Substrate outside-repo reclose | `main` | Yes |
 | Reclose under a foreign cargo workspace root | `main` | Yes |
 | `migrate_tests` vs the published substrate | `main` | Yes |
@@ -637,11 +613,19 @@ Run tier 1 yourself before opening a PR — it is the same command CI runs:
 
 ```bash
 make test          # cargo test --workspace --no-fail-fast + cargo build --workspace --examples
+make clippy        # cargo clippy --workspace --all-targets; deny-level lints fail, warnings do not
 ```
 
 The examples build is not optional: `--lib`, `--bins`, `--tests` **and** `--doc` all
 exclude examples, so no test flag covers them, and their omission has silently broken
 the tree twice.
+
+Tier 1 includes one compile of generated code: `tests/codegen_compiles_test.rs` generates a
+multi-model schema, patches every `forgedb-*` dependency to the checkout, and `cargo check`s
+the emitted `core` and `server` packages. The insta snapshots compare generated code as
+strings, so this is the first place a codegen change meets rustc on a PR into `develop`.
+The four wrappers, the wasm replica and the transformer are still compiled only in tier 2
+and in the reclose on `main`.
 
 The slow tier is the ~20 tests that each generate and compile a crate. They are
 `#[ignore]`d out of tier 1 and run only on manual dispatch while #449 is open, so run them yourself when you touch codegen,
@@ -690,7 +674,6 @@ the GitHub button (merge commit — squash and rebase are disabled), or locally 
 PR's checks are green:
 
 ```bash
-make cycle-scope PR=<n>          # or ISSUE=<n> — the gate CI runs on PRs into develop
 git checkout develop             # or main, per the coupling rule in CLAUDE.md
 git merge --no-ff <branch> -m "Merge <branch>: <what it did> (#<issue>)"
 git push origin develop

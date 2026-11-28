@@ -1,0 +1,17 @@
+[package]
+name = "forgedb-source-guard"
+version = "0.0.0"
+edition.workspace = true
+description = "Test-only: assert properties of Rust source through its AST, so a guard cannot pass vacuously."
+
+publish = false
+
+[dependencies]
+syn = { version = "2.0", features = ["full", "parsing", "printing", "extra-traits", "visit", "visit-mut"] }
+quote = "1.0"
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+quote = "1.0"
