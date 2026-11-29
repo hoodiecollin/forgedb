@@ -19,3 +19,6 @@ checksum = "sha256"
 tap = "hoodiecollin/homebrew-tap"
 npm-scope = "@hoodiecollin"
 publish-jobs = ["homebrew", "./publish-npm"]
+
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
