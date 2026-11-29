@@ -21,7 +21,7 @@ jobs:
           - name: linux-x86_64
             runner: ubuntu-22.04
           - name: macos-aarch64
-            runner: macos-14
+            runner: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -493,7 +493,7 @@ jobs:
           # wrong at the first rename — and the exit code cannot carry the property
           # anyway, since the defect was exit 0 naming a file that was not there.
           #
-          # perl, not `sed -e 's/\x1b...'`: BSD sed on macos-14 does not
+          # perl, not `sed -e 's/\x1b...'`: BSD sed on macOS does not
           # understand \x escapes, and this job runs on both.
           BIN="$(perl -pe 's/\e\[[0-9;]*m//g' build.log \
                  | perl -ne 'print $1 if /Built transformer: (.+?)\s*$/' | head -1)"
