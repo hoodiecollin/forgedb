@@ -173,7 +173,7 @@ deploy path; and a stated [semver policy](./SEMVER.md).
 
 ## Reading the maturity claims
 
-The [V1_ROADMAP.md](./V1_ROADMAP.md) and the project's GitHub issues carry the
-authoritative, code-grounded status of every feature and its honest limits.
+The project's GitHub issues carry the current status of every known defect and
+limit; [ROADMAP.md](./ROADMAP.md) explains how they are scheduled.
 Where a marketing-style description in the top-level README seems to promise more
-than this document, **this document and the roadmap are correct**.
+than this document, **this document is correct**.
