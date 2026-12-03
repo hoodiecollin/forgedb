@@ -20,8 +20,7 @@ Python — against the generated types, and ForgeDB runs it on the interpreter y
 
 The invariant (the generator-identity red line): the schema is never a runtime input to a
 generic engine. The transformer is **generated code** — one straight-line typed replay per
-origin→destination version range — not a runtime interpreter reading your schema. See
-[V1_ROADMAP.md](./V1_ROADMAP.md).
+origin→destination version range — not a runtime interpreter reading your schema.
 
 ---
 

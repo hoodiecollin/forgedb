@@ -115,7 +115,7 @@ Not built (and not near-term): generated UI components. The schema can *referenc
 components as contract markers, but ForgeDB does not generate component code today.
 
 For the full, honest scope see [`docs/WHAT_V1_IS.md`](./docs/WHAT_V1_IS.md) and
-[`docs/V1_ROADMAP.md`](./docs/V1_ROADMAP.md).
+[`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ## Why generate instead of run an engine
 

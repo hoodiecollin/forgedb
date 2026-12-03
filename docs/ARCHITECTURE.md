@@ -824,8 +824,8 @@ a guard test, not only by a doc comment.
 
 ## References
 
-- [`CLAUDE.md`](../CLAUDE.md) — authoritative workspace inventory + feature status
+- [`CLAUDE.md`](../CLAUDE.md) — workspace layout and the rules a change must keep
 - [PUBLIC_CRATES.md](./PUBLIC_CRATES.md) — substrate crate catalog
 - [SEMVER.md](./SEMVER.md) — stability policy
 - [MIGRATIONS.md](./MIGRATIONS.md) — schema evolution + the version interlock
-- [V1_ROADMAP.md](./V1_ROADMAP.md) — scope and honest current state
+- [ROADMAP.md](./ROADMAP.md) — how work is chosen and where it is tracked
