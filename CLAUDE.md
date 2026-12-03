@@ -78,8 +78,9 @@ These are current GitHub settings, not rules. Changing one is a decision for the
 
 - `main` is the default branch and the released state. `develop` holds the next release and may
   depend on substrate that is not yet published.
-- Both branches require a pull request. `develop` requires the `test suite` check; `main` also
-  requires the outside-repo build checks and `go-reclose`.
+- No branch rules are enforced. The two rulesets (`baseline-default-branch`,
+  `cycle-branch-develop`) and the `Branch hygiene` workflow are disabled, not deleted, until new
+  checks are designed. CI still runs on pull requests, but nothing requires it to pass.
 - Merges are merge commits only. GitHub auto-merge is off, and head branches are deleted on
   merge.
 - `Closes #N` closes an issue only for a pull request into `main`. Close issues fixed on
