@@ -49,8 +49,7 @@ changed code generation, the build cache, or the generated API.
 - Open the pull request against `develop` if it changes code or documents behavior that is not
   released yet. Open it against `main` only if it is independent of unreleased code, such as a
   fix to the docs of something already shipped.
-- Both branches require a pull request and a passing test suite. Pull requests are merged with a
-  merge commit.
+- Pull requests are merged with a merge commit.
 - Write commit messages in the conventional form (`feat:`, `fix:`, `perf:`, `docs:`, `chore:`,
   `refactor:`). `CHANGELOG.md` is generated from the `feat`, `fix` and `perf` commits, and a `!`
   after the type marks a breaking change.
