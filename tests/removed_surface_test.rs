@@ -72,7 +72,7 @@ fn scenario_34_build_target_wasm() {
     let tmp = project();
     let args: &[&str] = &["build", "--target", "wasm", "--schema", "schema.forge"];
     let log = forgedb(tmp.path(), args);
-    must_name(&log, args, &["was removed", "[generate]", "browser-replica"]);
+    must_name(&log, args, &["was removed", "[generate]", "#593"]);
 
     let project_root = tmp.path().join(".forgedb-home/projects/removed-surface");
     assert!(
@@ -82,6 +82,109 @@ fn scenario_34_build_target_wasm() {
     assert!(
         !project_root.join("target").exists(),
         "`build --target wasm` compiled something on its way to refusing"
+    );
+}
+
+fn project_with(config: &str) -> TempDir {
+    let tmp = TempDir::new().expect("tempdir");
+    fs::write(tmp.path().join("forgedb.toml"), config).unwrap();
+    fs::write(tmp.path().join("schema.forge"), SCHEMA).unwrap();
+    tmp
+}
+
+fn generate_ok(dir: &Path) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_forgedb"))
+        .current_dir(dir)
+        .env("FORGEDB_HOME", dir.join(".forgedb-home"))
+        .args(["generate", "--schema", "schema.forge"])
+        .output()
+        .expect("run forgedb generate");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "`forgedb generate` failed:\n{log}");
+    log
+}
+
+fn app_containers(dir: &Path) -> Vec<std::path::PathBuf> {
+    let apps = dir.join(".forgedb-home/projects/removed-surface/apps");
+    fs::read_dir(&apps)
+        .unwrap_or_else(|e| panic!("read {}: {e}", apps.display()))
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect()
+}
+
+#[test]
+fn the_browser_generate_spellings_name_the_removal() {
+    let tmp = project();
+    let invocations: [&[&str]; 4] = [
+        &["generate", "browser", "--replica", "--schema", "schema.forge"],
+        &["generate", "browser", "--schema", "schema.forge"],
+        &["generate", "wasm", "--schema", "schema.forge"],
+        &["generate", "node", "--replica", "--schema", "schema.forge"],
+    ];
+    for args in invocations {
+        let log = forgedb(tmp.path(), args);
+        must_name(&log, args, &["was removed", "#593", "browser"]);
+    }
+    assert!(
+        !tmp.path().join("generated/replica").exists(),
+        "a refused browser spelling emitted the replica client"
+    );
+}
+
+#[test]
+fn the_browser_config_targets_name_the_removal() {
+    for value in ["browser-replica", "wasm"] {
+        let tmp = project_with(&format!(
+            "[project]\nid = \"removed-surface\"\n\n[generate]\ntargets = [\"rust\", \"{value}\"]\n"
+        ));
+        let args: &[&str] = &["generate", "--schema", "schema.forge"];
+        let log = forgedb(tmp.path(), args);
+        must_name(&log, args, &[&format!("`{value}` was removed"), "#593", "forgedb.toml"]);
+    }
+}
+
+#[test]
+fn generate_prunes_a_stale_wasm_package_from_the_build_cache() {
+    let tmp = project();
+    generate_ok(tmp.path());
+
+    let containers = app_containers(tmp.path());
+    assert_eq!(containers.len(), 1, "{containers:?}");
+    let stale = containers[0].join("wasm");
+    fs::create_dir_all(stale.join("src")).unwrap();
+    fs::write(
+        stale.join("Cargo.toml"),
+        "[package]\nname = \"removed_surface-wasm\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    fs::write(stale.join("src/lib.rs"), "").unwrap();
+
+    generate_ok(tmp.path());
+
+    assert!(
+        !stale.exists(),
+        "a stale `wasm/` package from a release with the browser target survived generate"
+    );
+    let root = fs::read_to_string(
+        tmp.path().join(".forgedb-home/projects/removed-surface/Cargo.toml"),
+    )
+    .unwrap();
+    let manifest: toml::Value = toml::from_str(&root).expect("the cache root manifest parses");
+    let members: Vec<&str> = manifest["workspace"]["members"]
+        .as_array()
+        .expect("[workspace].members is an array")
+        .iter()
+        .filter_map(|m| m.as_str())
+        .collect();
+    assert!(
+        members.iter().all(|m| !m.ends_with("/wasm")),
+        "the cache workspace still lists the stale `wasm/` member: {members:?}"
     );
 }
 
