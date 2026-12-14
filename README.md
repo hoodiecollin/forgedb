@@ -86,7 +86,6 @@ codegen
     ├─→ OpenAPI 3.1 spec
     ├─→ typed REST clients      (TypeScript, Python, Rust, Go — one per language)
     ├─→ in-process bindings     (PyO3, NAPI-RS — embed the DB instead of calling it, opt-in)
-    ├─→ browser read-replica    (WASM, opt-in — the same generated engine, in a Worker)
     └─→ migration transformer   (offline, per-version data rewrite)
 ```
 
@@ -108,7 +107,7 @@ Implemented and working:
 - Crash-safe durable writes; MVCC transactions + multi-process write coordination
 - Codegen: Rust database, REST API (+ OpenAPI 3.1), typed REST clients for TypeScript / Python / Rust / Go
 - Secondary + composite indexes, relation traversal, snapshot reads, live queries, backup/restore
-- Multi-tenancy (verify-only JWT), schema migrations, browser read-replica (WASM)
+- Multi-tenancy (verify-only JWT), schema migrations
 - LSP server + VS Code extension; in-process native bindings (PyO3 for Python, NAPI-RS for Node / Bun)
 
 Not built (and not near-term): generated UI components. The schema can *reference* UI
@@ -127,10 +126,10 @@ For the full, honest scope see [`docs/WHAT_V1_IS.md`](./docs/WHAT_V1_IS.md) and
   substrate crates (storage, WAL, types); there is no ORM reflecting over a schema at runtime.
 - **Columnar from the start.** Not a row store with columns bolted on.
 
-**Good fit:** type-safe full-stack apps with stable schemas, local-first apps (browser
-read-replica), embedded use where the schema is known at compile time, services that want
-strong contracts. **Poor fit:** schemas that change shape at runtime, or ad-hoc analytics
-over unknown schemas.
+**Good fit:** type-safe full-stack apps with stable schemas, embedded use where the schema is
+known at compile time, services that want strong contracts. **Poor fit:** schemas that change
+shape at runtime, ad-hoc analytics over unknown schemas, or a database that runs in the
+browser (ForgeDB has no browser target).
 
 ## Getting started
 
