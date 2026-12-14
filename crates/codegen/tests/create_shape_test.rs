@@ -28,11 +28,18 @@ fn parse(src: &str) -> forgedb_parser::Schema {
         .unwrap_or_else(|e| panic!("fixture schema must parse: {e}\n{src}"))
 }
 
-fn create_line<'a>(ts: &'a str, model: &str) -> &'a str {
-    let prefix = format!("export type {model}Create =");
-    ts.lines()
-        .find(|l| l.starts_with(&prefix))
-        .unwrap_or_else(|| panic!("no `{prefix}` line in the generated SDK"))
+fn create_statement(ts: &str, model: &str) -> String {
+    let head = format!("export type {model}Create ");
+    let start = ts
+        .find(&head)
+        .unwrap_or_else(|| panic!("no `{head}` declaration in the generated SDK"));
+    let len = ts[start..]
+        .find(';')
+        .unwrap_or_else(|| panic!("the `{head}` declaration is not terminated"));
+    ts[start..=start + len]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // REGRESSION(#259): the TS create type omits exactly the server-synthesized fields, not the literal name `id`.
@@ -40,17 +47,17 @@ fn create_line<'a>(ts: &'a str, model: &str) -> &'a str {
 fn the_typescript_create_type_omits_exactly_the_server_synthesized_fields() {
     let ts = TypeScriptGenerator::generate(&parse(SCHEMA)).unwrap().code;
     assert_eq!(
-        create_line(&ts, "Vendor"),
+        create_statement(&ts, "Vendor"),
         "export type VendorCreate = Vendor;",
         "a client-supplied `id` is required by the handler, so the create type must keep it"
     );
     assert_eq!(
-        create_line(&ts, "Ledger"),
+        create_statement(&ts, "Ledger"),
         "export type LedgerCreate = Omit<Ledger, 'ref_id' | 'at'>;",
         "a `+uuid` identity not named `id` and a `+timestamp` are both filled in by the server"
     );
     assert_eq!(
-        create_line(&ts, "Reading"),
+        create_statement(&ts, "Reading"),
         "export type ReadingCreate = Omit<Reading, 'id' | 'taken_at'>;",
         "an integer identity and a `+timestamp` are both filled in by the server"
     );
