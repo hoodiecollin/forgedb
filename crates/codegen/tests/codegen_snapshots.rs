@@ -343,14 +343,14 @@ fn test_api_generation_ws_handlers_check_origin() {
 
     let extensions = code.matches("Extension<AllowedOrigins>").count();
     assert!(
-        extensions >= 3,
-        "all three WS upgrade handlers (/subscribe, /live-query, /replicate) must \
-         take the allow-list; found {extensions}"
+        extensions >= 2,
+        "both WS upgrade handlers (/subscribe, /live-query) must take the allow-list; \
+         found {extensions}"
     );
     let checks = code.matches("allowed.permits(__origin_of(&headers))").count();
     assert!(
-        checks >= 3,
-        "all three WS upgrade handlers must gate on the origin; found {checks}"
+        checks >= 2,
+        "both WS upgrade handlers must gate on the origin; found {checks}"
     );
     assert!(
         code.contains("StatusCode::FORBIDDEN"),
@@ -4175,7 +4175,7 @@ Reading {
 }
 
 #[test]
-fn test_api_generation_replication_endpoint() {
+fn test_api_generation_serves_no_replication_endpoint() {
     let src = r#"
 Post {
   id: +uuid
@@ -4191,55 +4191,26 @@ User {
     let mut parser = forgedb_parser::Parser::new(src).unwrap();
     let schema = parser.parse().unwrap();
     let code = memoized_code("ApiGenerator", &schema, || ApiGenerator::generate(&schema).unwrap().code);
-    let norm = code.replace(" :: ", "::").replace(" . ", ".");
+    let api = RustSource::generated("api.rs", code);
 
+    let routes = api.string_literals();
     assert!(
-        code.contains("async fn __replicate") && code.contains("async fn __handle_replicate"),
-        "the replication upgrade + handler are generated"
+        routes.iter().any(|r| r == "/health"),
+        "the route literals are readable, so the check below reads real routes: {routes:?}"
     );
     assert!(
-        norm.contains(".route(\"/replicate\", get(__replicate))")
-            || code.contains("/replicate"),
-        "the /replicate route is registered"
-    );
-
-    assert!(
-        code.contains("\"after\""),
-        "the handler resumes from the ?after=<offset> query param"
-    );
-    assert!(
-        norm.contains("catch_up_from(after, usize::MAX)"),
-        "the handler uses the broker's race-free catch_up_from"
-    );
-    assert!(
-        code.contains("ev.offset <= boundary"),
-        "the live tail is idempotent by absolute offset (skip <= boundary)"
+        routes.iter().all(|r| r != "/replicate"),
+        "the /replicate endpoint was removed with the browser target (#593): {routes:?}"
     );
 
-    assert!(
-        norm.contains("ev.to_wire()"),
-        "frames are sent as opaque binary wire bytes"
-    );
-    assert!(
-        code.contains("db.read().await.broker.clone()")
-            || norm.contains("db.read().await.broker.clone()"),
-        "the handler reads the shared broker from the Database"
-    );
-
-    let data_routes = code
-        .split("fn __data_routes")
-        .nth(1)
-        .and_then(|s| s.split("fn __ops_routes").next())
-        .unwrap_or("");
-    assert!(
-        data_routes.contains("/replicate"),
-        "the /replicate route must be behind the tenant-auth guard (in __data_routes)"
-    );
-
-    assert!(
-        !code.contains("match model_name"),
-        "the replication transport must not decode a field by model name"
-    );
+    let fns = api.free_fn_names();
+    assert!(fns.iter().any(|f| f == "__data_routes"), "{fns:?}");
+    for removed in ["__replicate", "__handle_replicate"] {
+        assert!(
+            fns.iter().all(|f| f != removed),
+            "`{removed}` served only the browser replica (#593): {fns:?}"
+        );
+    }
 }
 
 #[test]
