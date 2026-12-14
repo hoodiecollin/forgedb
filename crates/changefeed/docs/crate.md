@@ -18,8 +18,9 @@ signal back into a typed payload.
 - [`durable::DurableBroker`] — the **durable, offset-addressed, resumable**
   broker: the same signal plus the opaque committed row bytes and a monotonic
   global offset, appended to a CRC-framed log so a subscriber can persist the
-  last offset it applied and resume from it. The generated server's
-  `/replicate` WebSocket streams its frames, and `forgedb coordinate` holds
-  one on behalf of the writers it coordinates.
+  last offset it applied and resume from it. Generated code records into
+  it when `[runtime].replication` is on, and point-in-time recovery replays
+  its log; `forgedb coordinate` holds one on behalf of the writers it
+  coordinates.
 
 The offset is an opaque ordering token, never a decoded value.
