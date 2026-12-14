@@ -1,6 +1,8 @@
+use crate::commands::scope::{self, Resolved};
 use crate::error::CliError;
 use forgedb_compaction::{CompactionConfig, MaintenanceApi};
-use std::path::PathBuf;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 
 #[allow(dead_code)]
 pub struct CompactOptions {
@@ -20,7 +22,7 @@ versions), or call `Database::compact()` from your running app.  That path is \
 keep-set-based (it keeps exactly the live rows), so it never resurrects deletes.";
 
 pub struct StatsOptions {
-    pub data_dir: PathBuf,
+    pub data: Resolved,
     pub model: Option<String>,
     pub json: bool,
 }
@@ -31,7 +33,7 @@ pub struct VacuumOptions {
 }
 
 pub struct AnalyzeOptions {
-    pub data_dir: PathBuf,
+    pub data: Resolved,
     pub json: bool,
 }
 
@@ -39,75 +41,83 @@ pub fn compact(_opts: CompactOptions) -> Result<(), CliError> {
     Err(CliError::Compaction(DEPRECATED_COMPACT_MSG.to_string()))
 }
 
-pub fn stats(opts: StatsOptions) -> Result<(), CliError> {
-    let config = CompactionConfig::default();
-    let api = MaintenanceApi::new(&opts.data_dir, config);
+#[derive(Serialize)]
+#[serde(untagged)]
+enum StatsReport {
+    Model(forgedb_compaction::ModelStats),
+    Database(forgedb_compaction::DatabaseStats),
+}
 
-    if let Some(model) = opts.model {
-        let stats = api.model_stats(&model).map_err(map_err)?;
-
-        if opts.json {
-            let json = serde_json::to_string_pretty(&stats).map_err(|e| map_err(e.to_string()))?;
-            println!("{}", json);
-        } else {
-            print_model_stats(&stats);
-        }
-    } else {
-        let stats = api.stats().map_err(map_err)?;
-
-        if opts.json {
-            let json = serde_json::to_string_pretty(&stats).map_err(|e| map_err(e.to_string()))?;
-            println!("{}", json);
-        } else {
-            print_database_stats(&stats);
-        }
+fn collect_stats(data_dir: &Path, model: Option<&str>) -> Result<StatsReport, CliError> {
+    let api = MaintenanceApi::new(data_dir, CompactionConfig::default());
+    match model {
+        Some(model) => api.model_stats(model).map(StatsReport::Model),
+        None => api.stats().map(StatsReport::Database),
     }
+    .map_err(map_err)
+}
 
-    Ok(())
+pub fn stats(opts: StatsOptions) -> Result<(), CliError> {
+    let model = opts.model.as_deref();
+    if opts.json {
+        return scope::run_json(&opts.data, |dir| collect_stats(dir, model));
+    }
+    scope::run_text(&opts.data, |target| {
+        match collect_stats(&target.dir, model)? {
+            StatsReport::Model(stats) => print_model_stats(&stats),
+            StatsReport::Database(stats) => print_database_stats(&stats),
+        }
+        Ok(())
+    })
 }
 
 pub fn vacuum(_opts: VacuumOptions) -> Result<(), CliError> {
     Err(CliError::Compaction(DEPRECATED_COMPACT_MSG.to_string()))
 }
 
+fn collect_analysis(data_dir: &Path) -> Result<forgedb_compaction::DatabaseStats, CliError> {
+    MaintenanceApi::new(data_dir, CompactionConfig::default())
+        .analyze()
+        .map_err(map_err)
+}
+
 pub fn analyze(opts: AnalyzeOptions) -> Result<(), CliError> {
-    let config = CompactionConfig::default();
-    let api = MaintenanceApi::new(&opts.data_dir, config.clone());
-
-    let stats = api.analyze().map_err(map_err)?;
-
     if opts.json {
-        let json = serde_json::to_string_pretty(&stats).map_err(|e| map_err(e.to_string()))?;
-        println!("{}", json);
-    } else {
-        print_database_stats(&stats);
+        return scope::run_json(&opts.data, collect_analysis);
+    }
+    scope::run_text(&opts.data, |target| {
+        let stats = collect_analysis(&target.dir)?;
+        print_analysis(&stats, &CompactionConfig::default());
+        Ok(())
+    })
+}
 
-        println!("\nRecommendations:");
-        let models_needing_compact = stats.models_needing_compaction(&config);
-        if models_needing_compact.is_empty() {
-            println!("  ✓ No models need compaction");
-        } else {
+fn print_analysis(stats: &forgedb_compaction::DatabaseStats, config: &CompactionConfig) {
+    print_database_stats(stats);
+
+    println!("\nRecommendations:");
+    let models_needing_compact = stats.models_needing_compaction(config);
+    if models_needing_compact.is_empty() {
+        println!("  ✓ No models need compaction");
+    } else {
+        println!(
+            "  ⚠  {} model(s) exceed dead space threshold:",
+            models_needing_compact.len()
+        );
+        for model in models_needing_compact {
             println!(
-                "  ⚠  {} model(s) exceed dead space threshold:",
-                models_needing_compact.len()
-            );
-            for model in models_needing_compact {
-                println!(
-                    "    - {} ({:.1}% dead space)",
-                    model.name,
-                    model.dead_space_ratio * 100.0
-                );
-            }
-            println!(
-                "\n  Compact in-process: generated databases reclaim this space \
-                 automatically under the single-writer lock, or call \
-                 `Database::compact()` from your app (offline `forgedb compact` is \
-                 deprecated — see #105)."
+                "    - {} ({:.1}% dead space)",
+                model.name,
+                model.dead_space_ratio * 100.0
             );
         }
+        println!(
+            "\n  Compact in-process: generated databases reclaim this space \
+             automatically under the single-writer lock, or call \
+             `Database::compact()` from your app (offline `forgedb compact` is \
+             deprecated — see #105)."
+        );
     }
-
-    Ok(())
 }
 
 fn print_database_stats(stats: &forgedb_compaction::DatabaseStats) {

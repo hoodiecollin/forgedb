@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use forgedb::{ask, cache, commands, error, naming, project, targets, ui};
 
@@ -284,6 +284,28 @@ enum TenantCommands {
     },
 }
 
+#[derive(Args)]
+struct DataScopeArgs {
+    #[arg(short, long, value_name = "DIR")]
+    data_dir: Option<String>,
+
+    #[arg(long, value_name = "NAME", conflicts_with = "data_dir")]
+    tenant: Option<String>,
+
+    #[arg(long, conflicts_with_all = ["data_dir", "tenant"])]
+    all_tenants: bool,
+}
+
+impl DataScopeArgs {
+    fn into_flags(self) -> commands::scope::Flags {
+        commands::scope::Flags {
+            data_dir: self.data_dir,
+            tenant: self.tenant,
+            all_tenants: self.all_tenants,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum CompactCommands {
     Run {
@@ -301,8 +323,8 @@ enum CompactCommands {
     },
 
     Stats {
-        #[arg(short, long, default_value = "data")]
-        data_dir: String,
+        #[command(flatten)]
+        scope: DataScopeArgs,
 
         #[arg(short, long)]
         model: Option<String>,
@@ -317,8 +339,8 @@ enum CompactCommands {
     },
 
     Analyze {
-        #[arg(short, long, default_value = "data")]
-        data_dir: String,
+        #[command(flatten)]
+        scope: DataScopeArgs,
 
         #[arg(long)]
         json: bool,
@@ -328,11 +350,11 @@ enum CompactCommands {
 #[derive(Subcommand)]
 enum BackupCommands {
     Create {
-        #[arg(short, long, default_value = "data")]
-        data_dir: String,
+        #[command(flatten)]
+        scope: DataScopeArgs,
 
-        #[arg(short, long, default_value = "backup.forgebk")]
-        output: String,
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<String>,
 
         #[arg(long)]
         incremental: bool,
@@ -345,8 +367,14 @@ enum BackupCommands {
         #[arg(required = true, num_args = 1..)]
         archive: Vec<String>,
 
-        #[arg(short, long, default_value = "data")]
-        output: String,
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<String>,
+
+        #[arg(long, value_name = "NAME", conflicts_with = "output")]
+        tenant: Option<String>,
+
+        #[arg(long, hide = true)]
+        all_tenants: bool,
 
         #[arg(long)]
         overwrite: bool,
@@ -423,10 +451,18 @@ fn report_sync(project: &std::path::Path, lock_dropped: bool, orphans: &[std::pa
     }
 }
 
+fn tenant_root(explicit_config: Option<&str>) -> Result<std::path::PathBuf> {
+    let governing = project::govern_cwd(explicit_config)?;
+    let root = governing.config().tenant.root();
+    cache::assert_not_in_cache(&root)?;
+    Ok(root)
+}
+
 fn run(cli: Cli) -> Result<()> {
     ui::set_verbosity(cli.verbose, cli.quiet);
 
     let explicit_config = cli.config.as_deref();
+    let tenant_root = || tenant_root(explicit_config);
 
     match cli.command {
         Commands::Init {
@@ -711,23 +747,21 @@ fn run(cli: Cli) -> Result<()> {
                 all,
                 threshold,
             }),
-            CompactCommands::Stats {
-                data_dir,
-                model,
-                json,
-            } => commands::compact::stats(commands::compact::StatsOptions {
-                data_dir: data_dir.into(),
-                model,
-                json,
-            }),
+            CompactCommands::Stats { scope, model, json } => {
+                commands::compact::stats(commands::compact::StatsOptions {
+                    data: scope.into_flags().resolve(tenant_root)?,
+                    model,
+                    json,
+                })
+            }
             CompactCommands::Vacuum { data_dir } => {
                 commands::compact::vacuum(commands::compact::VacuumOptions {
                     data_dir: data_dir.into(),
                 })
             }
-            CompactCommands::Analyze { data_dir, json } => {
+            CompactCommands::Analyze { scope, json } => {
                 commands::compact::analyze(commands::compact::AnalyzeOptions {
-                    data_dir: data_dir.into(),
+                    data: scope.into_flags().resolve(tenant_root)?,
                     json,
                 })
             }
@@ -735,25 +769,43 @@ fn run(cli: Cli) -> Result<()> {
 
         Commands::Backup(backup_cmd) => match backup_cmd {
             BackupCommands::Create {
-                data_dir,
+                scope,
                 output,
                 incremental,
                 base,
             } => commands::backup::create(commands::backup::CreateOptions {
-                data_dir: data_dir.into(),
-                output: output.into(),
+                data: scope.into_flags().resolve(tenant_root)?,
+                output: output.map(Into::into),
                 incremental,
                 base: base.map(Into::into),
             }),
             BackupCommands::Restore {
                 archive,
                 output,
+                tenant,
+                all_tenants,
                 overwrite,
-            } => commands::backup::restore(commands::backup::RestoreOptions {
-                archives: archive.into_iter().map(Into::into).collect(),
-                output: output.into(),
-                overwrite,
-            }),
+            } => {
+                if all_tenants {
+                    return Err(error::CliError::Backup(
+                        "backup restore does not take --all-tenants: an archive chain holds one \
+                         database, so restore it into one tenant with --tenant <name> or into a \
+                         directory with --output <dir>"
+                            .to_string(),
+                    ));
+                }
+                let output = match tenant {
+                    Some(name) => commands::tenant::dir(&tenant_root()?, &name)?,
+                    None => output
+                        .unwrap_or_else(|| commands::scope::DEFAULT_DATA_DIR.to_string())
+                        .into(),
+                };
+                commands::backup::restore(commands::backup::RestoreOptions {
+                    archives: archive.into_iter().map(Into::into).collect(),
+                    output,
+                    overwrite,
+                })
+            }
             BackupCommands::List { archive, json } => {
                 commands::backup::list(commands::backup::ListOptions {
                     archive: archive.into(),
@@ -765,13 +817,15 @@ fn run(cli: Cli) -> Result<()> {
         Commands::Tenant(tenant_cmd) => {
             let governing = project::govern_cwd(explicit_config)?;
             let forge_config = governing.config();
-            let default_root = forge_config.tenant.root();
             let resolve = |root: Option<String>| -> Result<std::path::PathBuf> {
-                let resolved = root
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_else(|| default_root.clone());
-                cache::assert_not_in_cache(&resolved)?;
-                Ok(resolved)
+                match root {
+                    Some(root) => {
+                        let root = std::path::PathBuf::from(root);
+                        cache::assert_not_in_cache(&root)?;
+                        Ok(root)
+                    }
+                    None => tenant_root(),
+                }
             };
             match tenant_cmd {
                 TenantCommands::Create { name, root } => {
