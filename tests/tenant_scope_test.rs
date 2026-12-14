@@ -319,5 +319,11 @@ fn without_scope_flags_the_data_dir_stays_dot_data() {
     ok(dir, &["backup", "create"]);
     assert!(dir.join("backup.forgebk").is_file());
     let out = ok(dir, &["compact", "stats"]);
-    assert!(!String::from_utf8_lossy(&out.stdout).contains("=== tenant"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .trim_start()
+            .starts_with("Database Statistics"),
+        "a plain data dir must print no tenant header\n{}",
+        describe(&out)
+    );
 }
