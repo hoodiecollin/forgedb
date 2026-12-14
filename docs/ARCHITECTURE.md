@@ -626,7 +626,12 @@ exclusion list would silently return unfiltered rows. A key that names neither a
 nor a list parameter (`limit`, `offset`, `sort`, `order`, `as_of`, `projection`) never reaches the
 predicate: `__<model>_list_param_refusal`, generated from the same field set, answers it with a
 `400` first, so "no filterable key" means "no filter was asked for" and never "the filter was
-misspelled" (#508).
+misspelled" (#508). The same function refuses a `?sort=` that names no sortable field and an
+`?order=` that `SortOrder::from_str` does not parse, unless the model declares a field by that
+name. `/subscribe` and `/live-query` run the same matcher, so `__<model>_stream_param_refusal`
+does the same job before the WebSocket upgrade, accepting only filterable fields because a
+stream applies no list parameter. `[server].allow_unknown_query_params = true` leaves both
+unknown-key checks out of the generated code; the `sort` and `order` checks stay.
 
 **And once that question has an answer, the unfiltered request stops scanning the table at all.**
 `keep` and `sort` are opaque closures, so `__with_page` cannot tell that they are trivial: it has
