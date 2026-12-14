@@ -120,11 +120,33 @@ pub fn generate_compile_run_in(
     driver: &str,
     data_dir: Option<&Path>,
 ) -> (Output, PathBuf) {
+    generate_compile_run_full(tag, schema, None, driver, data_dir)
+}
+
+pub fn generate_compile_run_configured(
+    tag: &str,
+    schema: &str,
+    config: &str,
+    driver: &str,
+) -> (Output, PathBuf) {
+    generate_compile_run_full(tag, schema, Some(config), driver, None)
+}
+
+fn generate_compile_run_full(
+    tag: &str,
+    schema: &str,
+    config: Option<&str>,
+    driver: &str,
+    data_dir: Option<&Path>,
+) -> (Output, PathBuf) {
     let proj = std::env::temp_dir().join(format!("forgedb-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&proj);
     std::fs::create_dir_all(&proj).unwrap();
 
     write(&proj.join("schema.forge"), schema);
+    if let Some(config) = config {
+        write(&proj.join("forgedb.toml"), config);
+    }
     let forgedb = env!("CARGO_BIN_EXE_forgedb");
     let generated = Command::new(forgedb)
         .args(["generate", "all", "--output", "src", "--schema", "schema.forge"])

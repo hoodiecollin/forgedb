@@ -153,6 +153,7 @@ pub struct ServerConfig {
     pub page_default_limit: Option<usize>,
     pub page_max_limit: Option<usize>,
     pub metrics: Option<bool>,
+    pub allow_unknown_query_params: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -246,6 +247,10 @@ impl ForgeConfig {
                 .unwrap_or(d.page_default_limit),
             page_max_limit: self.server.page_max_limit.unwrap_or(d.page_max_limit),
             metrics: self.server.metrics.unwrap_or(d.metrics),
+            allow_unknown_query_params: self
+                .server
+                .allow_unknown_query_params
+                .unwrap_or(d.allow_unknown_query_params),
             replication_log_retention: self
                 .runtime
                 .replication_log_retention
@@ -417,6 +422,7 @@ max_retries = 7
 page_default_limit = 25
 page_max_limit = 500
 metrics = false
+allow_unknown_query_params = true
 "#;
         let cfg: ForgeConfig = toml::from_str(src).unwrap();
         let gc = cfg.gen_config().unwrap();
@@ -434,6 +440,7 @@ metrics = false
                 page_default_limit: 25,
                 page_max_limit: 500,
                 metrics: false,
+                allow_unknown_query_params: true,
                 replication_log_retention: 4096,
                 web: true,
             }

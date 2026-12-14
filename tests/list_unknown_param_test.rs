@@ -28,6 +28,14 @@ Rank {
 }
 "#;
 
+const LENIENT_CONFIG: &str = r#"
+[generate]
+targets = ["all"]
+
+[server]
+allow_unknown_query_params = true
+"#;
+
 // REGRESSION(#508): an unknown query key, sort field or sort order is refused with 400 on lists and streams.
 #[test]
 #[ignore = "compiles a generated crate; run with --ignored"]
@@ -35,6 +43,19 @@ fn a_list_query_naming_no_field_is_refused_not_answered() {
     let driver = format!("{PRELUDE}{STRICT_MAIN}");
     let (out, proj) = common::generate_compile_run("listunknown", SCHEMA, &driver);
     common::assert_driver_ok(&out, &proj, "a list query naming no field was not refused");
+}
+
+#[test]
+#[ignore = "compiles a generated crate; run with --ignored"]
+fn allow_unknown_query_params_ignores_unknown_keys_but_not_bad_sorts() {
+    let driver = format!("{PRELUDE}{LENIENT_MAIN}");
+    let (out, proj) =
+        common::generate_compile_run_configured("listlenient", SCHEMA, LENIENT_CONFIG, &driver);
+    common::assert_driver_ok(
+        &out,
+        &proj,
+        "allow_unknown_query_params did not ignore unknown keys, or stopped refusing bad sorts",
+    );
 }
 
 const PRELUDE: &str = r##"mod database;
@@ -234,6 +255,31 @@ async fn main() {
     expect_ws(&state, "/live-query/instrument?sort=symbol", 400, "sort").await;
     expect_ws(&state, "/live-query/instrument?as_of=1", 400, "as_of").await;
     expect_ws(&state, "/live-query/rank?ordr=1", 400, "accepted parameters: id, order").await;
+
+    finish();
+}
+"##;
+
+const LENIENT_MAIN: &str = r##"
+#[tokio::main]
+async fn main() {
+    let dir = std::env::args().nth(1).expect("data dir as argv[1]");
+    let state = seed(&dir);
+
+    expect(&state, "/api/instrument?utm_source=feed&limit=1", 200, "\"total\":3").await;
+    expect(&state, "/api/instrument?symbol=AAA&cb=1712", 200, "\"total\":1").await;
+    expect(&state, "/api/instrument?as_of=3&symbol=AAA&cb=1712", 200, "\"total\":1").await;
+    expect(&state, "/api/instrument?projection=card&cb=1712", 200, "\"total\":3").await;
+    expect(&state, "/api/tick?prce=1", 200, "\"total\":3").await;
+
+    expect(&state, "/api/instrument?sort=no_such_field&cb=1712", 400, "no_such_field").await;
+    expect(&state, "/api/instrument?sort=venue,symbol", 400, "one field").await;
+    expect(&state, "/api/instrument?sort=symbol&order=sideways", 400, "`sideways`").await;
+    expect(&state, "/api/instrument?as_of=x", 400, "as_of").await;
+
+    expect_ws(&state, "/subscribe/instrument?utm_source=feed", 101, "").await;
+    expect_ws(&state, "/live-query/instrument?symbol=AAA&cb=1712", 101, "").await;
+    expect_ws(&state, "/live-query/rank?ordr=1", 101, "").await;
 
     finish();
 }

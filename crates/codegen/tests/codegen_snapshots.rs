@@ -433,6 +433,43 @@ fn test_api_generation_metrics_toggle() {
 }
 
 #[test]
+fn allow_unknown_query_params_drops_only_the_unknown_key_refusals() {
+    let schema = multi_model_schema();
+
+    let strict = memoized_code("ApiGenerator", &schema, || ApiGenerator::generate(&schema).unwrap().code);
+    assert!(
+        strict.contains("\"unknown query parameter `{}`; accepted parameters: {}\""),
+        "the default refuses unknown query keys"
+    );
+    assert!(
+        strict.contains("fn __user_stream_param_refusal("),
+        "the default refuses unknown stream keys"
+    );
+
+    let cfg = GenConfig {
+        allow_unknown_query_params: true,
+        ..GenConfig::DEFAULT
+    };
+    let lenient = ApiGenerator::generate_with_config(&schema, cfg).unwrap().code;
+    assert!(
+        !lenient.contains("unknown query parameter"),
+        "allow_unknown_query_params emits no unknown-key refusal on any endpoint"
+    );
+    assert!(
+        !lenient.contains("_stream_param_refusal"),
+        "allow_unknown_query_params leaves the stream handlers without a refusal"
+    );
+    assert!(
+        lenient.contains("unknown sort field `{}`; sortable fields: {}"),
+        "an unknown sort field is still refused under allow_unknown_query_params"
+    );
+    assert!(
+        lenient.contains("unknown order `{}`; expected asc or desc"),
+        "an unrecognised order is still refused under allow_unknown_query_params"
+    );
+}
+
+#[test]
 fn test_api_generation_snapshot_reads() {
     let schema = multi_model_schema();
     let code = memoized_code("ApiGenerator", &schema, || ApiGenerator::generate(&schema).unwrap().code);
@@ -3252,6 +3289,7 @@ Author {
         page_default_limit: 25,
         page_max_limit: 500,
         metrics: true,
+        allow_unknown_query_params: false,
         replication_log_retention: 0,
         web: true,
     };
