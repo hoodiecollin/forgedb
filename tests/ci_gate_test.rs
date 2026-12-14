@@ -150,15 +150,15 @@ fn run_block(workflow_file: &str, step_name: &str) -> String {
 fn s337_each_reclose_arm_loads_the_artifact_it_delivered() {
     for (step, needles) in [
         (
-            "2/6 ffi — generate ffi, then forgedb build",
+            "2/5 ffi — generate ffi, then forgedb build",
             vec!["cc -I generated/ffi", "generated/ffi/libforgedb.a", "./csmoke"],
         ),
         (
-            "3/6 napi — generate node --runtime, then forgedb build",
+            "3/5 napi — generate node --runtime, then forgedb build",
             vec!["node nodesmoke.js", "generated/napi/forgedb.node"],
         ),
         (
-            "4/6 pyo3 — generate python --runtime, then forgedb build",
+            "4/5 pyo3 — generate python --runtime, then forgedb build",
             vec!["python3 pysmoke.py", "generated/pyo3/_forgedb_native.abi3.so"],
         ),
     ] {
@@ -640,7 +640,7 @@ fn every_registry_resolving_job_runs_on_main_only() {
 fn run_block_returns_the_whole_script_not_the_scalar_header() {
     let ffi = run_block(
         "substrate-reclose.yml",
-        "2/6 ffi — generate ffi, then forgedb build",
+        "2/5 ffi — generate ffi, then forgedb build",
     );
     assert!(
         ffi.lines().filter(|l| !l.trim().is_empty()).count() > 1,
@@ -726,7 +726,7 @@ fn the_bare_reclose_proves_its_cache_was_cold() {
 
     let last = run_block(
         "substrate-reclose.yml",
-        "6/6 transform — migrate build over a real lineage",
+        "5/5 transform — migrate build over a real lineage",
     );
     assert!(
         last.contains("test ! -e \"$HOME/.forgedb\""),
@@ -769,7 +769,7 @@ fn no_cache_action_names_the_forgedb_home() {
 
 #[test]
 fn the_bare_job_asserts_an_exact_manifest_set() {
-    let body = run_block("substrate-reclose.yml", "0/6 generate all — emit every cache package");
+    let body = run_block("substrate-reclose.yml", "0/5 generate all — emit every cache package");
 
     assert!(
         body.contains("find \"$APP\" -name Cargo.toml"),
