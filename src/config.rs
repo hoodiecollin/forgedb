@@ -238,8 +238,6 @@ impl ForgeConfig {
                 .unwrap_or(d.page_default_limit),
             page_max_limit: self.server.page_max_limit.unwrap_or(d.page_max_limit),
             metrics: self.server.metrics.unwrap_or(d.metrics),
-            wasm_commit_debounce_ms: d.wasm_commit_debounce_ms,
-            wasm_commit_max_frames: d.wasm_commit_max_frames,
             replication_log_retention: self
                 .runtime
                 .replication_log_retention
@@ -428,8 +426,6 @@ metrics = false
                 page_default_limit: 25,
                 page_max_limit: 500,
                 metrics: false,
-                wasm_commit_debounce_ms: GenConfig::DEFAULT.wasm_commit_debounce_ms,
-                wasm_commit_max_frames: GenConfig::DEFAULT.wasm_commit_max_frames,
                 replication_log_retention: 4096,
                 web: true,
             }
