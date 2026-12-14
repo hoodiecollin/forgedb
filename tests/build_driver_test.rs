@@ -1,6 +1,5 @@
 use forgedb::commands::build::driver::{
     self, Artifact, BuildReport, Invocation, Profile, ReportedArtifact, Selected, TargetKind,
-    WASM_TRIPLE,
 };
 use forgedb::naming::PackageKind;
 use std::path::{Path, PathBuf};
@@ -141,28 +140,6 @@ fn scenario_24_the_debug_floor_names_the_dev_profile() {
     );
 }
 
-#[test]
-fn scenario_24_the_wasm_arm_carries_no_panic_floor() {
-    let plan = driver::plan(
-        Path::new(CACHE_ROOT),
-        &[sel("blog-3f2a-wasm", PackageKind::Wasm)],
-        true,
-    );
-    assert_eq!(plan.len(), 1);
-    assert!(
-        !plan[0].args.iter().any(|a| a.contains("panic")),
-        "{:?}",
-        plan[0].args
-    );
-    assert!(
-        plan[0]
-            .args
-            .contains(&"profile.release.opt-level=\"s\"".to_string()),
-        "{:?}",
-        plan[0].args
-    );
-}
-
 fn metadata_with_two_bins(a: &str, b: &str) -> serde_json::Value {
     serde_json::json!({
         "packages": [
@@ -268,20 +245,19 @@ fn scenario_26_an_invocation_reports_its_own_packages_and_triple() {
         Path::new(CACHE_ROOT),
         &[
             sel("a-core", PackageKind::Core),
-            sel("a-wasm", PackageKind::Wasm),
+            sel("a-napi", PackageKind::Napi),
         ],
         true,
     );
-    assert_eq!(plan.len(), 2, "the wasm arm is forced: {plan:#?}");
-    assert_eq!(plan[0].packages(), vec!["a-core".to_string()]);
+    assert_eq!(plan.len(), 1, "every package is a host package: {plan:#?}");
+    assert_eq!(
+        plan[0].packages(),
+        vec!["a-core".to_string(), "a-napi".to_string()]
+    );
     assert_eq!(plan[0].triple(), None);
-    assert_eq!(plan[1].packages(), vec!["a-wasm".to_string()]);
-    assert_eq!(plan[1].triple(), Some(WASM_TRIPLE));
 }
 
 const STREAM: &str = include_str!("fixtures/cargo_stream_native.jsonl");
-
-const WASM_STREAM: &str = include_str!("fixtures/cargo_stream_wasm.jsonl");
 
 const SYNTHETIC_ID_VARIANTS: &str = concat!(
     r#"{"reason":"compiler-artifact","package_id":"registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0","target":{"kind":["lib"],"crate_types":["rlib"],"name":"serde"},"filenames":["/c/target/release/libserde.rlib"],"executable":null}"#,
@@ -383,20 +359,6 @@ fn scenario_27_the_historical_package_id_spellings_still_parse() {
     assert!(got.contains(&"legacy-crate".to_string()), "{got:?}");
 }
 
-#[test]
-fn scenario_27_the_wasm_arm_reports_one_cdylib() {
-    let got = driver::parse_artifacts(WASM_STREAM);
-    assert_eq!(got.len(), 1, "{got:#?}");
-    assert_eq!(got[0].package, "blog-h-wasm");
-    assert_eq!(got[0].kind, TargetKind::Cdylib);
-    assert_eq!(
-        got[0].path,
-        PathBuf::from(
-            "/tmp/forgedb-cargo-stream/target/wasm32-unknown-unknown/release/blog_h_wasm.wasm"
-        )
-    );
-}
-
 fn report_of(rows: &[(&str, TargetKind, &str)]) -> BuildReport {
     BuildReport {
         version: 1,
@@ -438,7 +400,6 @@ fn scenario_27_every_kind_has_one_primary_target_kind() {
         (PackageKind::Ffi, TargetKind::Staticlib),
         (PackageKind::Napi, TargetKind::Cdylib),
         (PackageKind::Pyo3, TargetKind::Cdylib),
-        (PackageKind::Wasm, TargetKind::Cdylib),
         (PackageKind::Transform { from: 1, to: 2 }, TargetKind::Bin),
         (PackageKind::Engine { from: 1, to: 2 }, TargetKind::Bin),
     ] {
@@ -543,11 +504,11 @@ fn scenario_28_every_invocation_is_anchored_on_the_cache_not_the_cwd() {
         Path::new(CACHE_ROOT),
         &[
             sel("blog-3f2a-core", PackageKind::Core),
-            sel("blog-3f2a-wasm", PackageKind::Wasm),
+            sel("blog-3f2a-server", PackageKind::Server),
         ],
         true,
     );
-    assert_eq!(plan.len(), 2);
+    assert_eq!(plan.len(), 1);
     for inv in &plan {
         assert_eq!(inv.cwd, PathBuf::from(CACHE_ROOT), "{inv:?}");
         let idx = inv

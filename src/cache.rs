@@ -147,7 +147,7 @@ fn render_workspace_root(project: &Path, members: &[PathBuf]) -> Result<String> 
          # This is a build cache. Deleting this whole directory is safe: it holds\n\
          # no input, only derived state.\n\
          #\n\
-         # The release profile floor (panic=unwind, and opt-level for wasm) is\n\
+         # The release profile floor (panic=unwind) is\n\
          # applied by `forgedb build` on the cargo invocation, NOT by this file.\n\
          # A bare `cargo build` run here does not get it.\n\
          [workspace]\n\
@@ -432,6 +432,12 @@ pub fn prunable(
         }
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
+        if owner == crate::naming::PruneOwner::GenerateBuild
+            && crate::naming::is_retired_package_dir(name)
+        {
+            doomed.push(entry.path());
+            continue;
+        }
         let Some(kind) = PackageKind::from_dir(name) else {
             continue;
         };

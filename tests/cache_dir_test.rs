@@ -662,9 +662,9 @@ fn a_container_with_no_packages_renders_as_nothing() {
 }
 
 #[test]
-fn default_members_excludes_wasm_and_stays_a_subset() {
+fn default_members_excludes_a_transform_and_stays_a_subset() {
     let env = scoped_home();
-    let (project, _) = synth_project(&env, "withwasm", &["core", "wasm"]);
+    let (project, _) = synth_project(&env, "withtransform", &["core", "transform-1-2"]);
 
     let members = members_of(&project);
     let defaults = default_members_of(&project);
@@ -675,6 +675,19 @@ fn default_members_excludes_wasm_and_stays_a_subset() {
     for d in &defaults {
         assert!(members.contains(d), "{d} is not in members {members:?}");
     }
+}
+
+#[test]
+fn a_stale_wasm_package_is_never_a_workspace_member() {
+    let env = scoped_home();
+    let (project, _) = synth_project(&env, "stalewasm", &["core", "wasm"]);
+
+    assert_eq!(
+        members_of(&project),
+        vec!["apps/deadbeefdeadbeef/core".to_string()],
+        "the retired `wasm` package from a release with the browser target (#593) must not \
+         join the cache workspace"
+    );
 }
 
 #[test]

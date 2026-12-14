@@ -5,8 +5,6 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-pub const WASM_TRIPLE: &str = "wasm32-unknown-unknown";
-
 const MESSAGE_FORMAT: &str = "--message-format=json-render-diagnostics";
 
 const COLLISION_MARKER: &str = "output filename collision";
@@ -84,10 +82,6 @@ pub fn plan(root: &Path, selected: &[Selected], release: bool) -> Vec<Invocation
     let manifest = root.join("Cargo.toml");
     let profile = if release { "release" } else { "dev" };
 
-    let (wasm, native): (Vec<&Selected>, Vec<&Selected>) = selected
-        .iter()
-        .partition(|s| matches!(s.kind, PackageKind::Wasm));
-
     let base = |extra: &[String], packages: &[&Selected]| -> Invocation {
         let mut args: Vec<String> = vec![
             "build".to_string(),
@@ -110,28 +104,17 @@ pub fn plan(root: &Path, selected: &[Selected], release: bool) -> Vec<Invocation
         }
     };
 
-    let mut out = Vec::new();
-    if !native.is_empty() {
-        out.push(base(
-            &[
-                "--config".to_string(),
-                format!("profile.{profile}.panic=\"unwind\""),
-            ],
-            &native,
-        ));
+    if selected.is_empty() {
+        return Vec::new();
     }
-    if !wasm.is_empty() {
-        out.push(base(
-            &[
-                "--target".to_string(),
-                WASM_TRIPLE.to_string(),
-                "--config".to_string(),
-                format!("profile.{profile}.opt-level=\"s\""),
-            ],
-            &wasm,
-        ));
-    }
-    out
+    let packages: Vec<&Selected> = selected.iter().collect();
+    vec![base(
+        &[
+            "--config".to_string(),
+            format!("profile.{profile}.panic=\"unwind\""),
+        ],
+        &packages,
+    )]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
@@ -165,7 +148,7 @@ fn kind_from_filename(path: &Path) -> Option<TargetKind> {
     match path.extension()?.to_str()? {
         "rlib" => Some(TargetKind::Rlib),
         "a" | "lib" => Some(TargetKind::Staticlib),
-        "so" | "dylib" | "dll" | "wasm" => Some(TargetKind::Cdylib),
+        "so" | "dylib" | "dll" => Some(TargetKind::Cdylib),
         _ => None,
     }
 }
@@ -528,7 +511,7 @@ pub fn primary_target_kind(kind: &PackageKind) -> TargetKind {
             TargetKind::Bin
         }
         PackageKind::Ffi => TargetKind::Staticlib,
-        PackageKind::Napi | PackageKind::Pyo3 | PackageKind::Wasm => TargetKind::Cdylib,
+        PackageKind::Napi | PackageKind::Pyo3 => TargetKind::Cdylib,
     }
 }
 
@@ -542,7 +525,7 @@ impl BuildReport {
         let Some(package_kind) = PackageKind::from_dir(kind) else {
             return Err(CliError::Build(format!(
                 "`--print-artifact {kind}`: `{kind}` is not a ForgeDB package kind.\n\
-                 Legal kinds: core, server, napi, pyo3, ffi, wasm, transform-<from>-<to>, \
+                 Legal kinds: core, server, napi, pyo3, ffi, transform-<from>-<to>, \
                  engine-<from>-<to>.\n\
                  (It is a KIND, never a package name: package names are derived from the app's \
                  path, so a baked one breaks when the schema file is moved or renamed.)"
@@ -606,22 +589,20 @@ mod tests {
     }
 
     #[test]
-    fn the_target_split_is_forced_not_chosen() {
+    fn every_package_builds_in_one_host_invocation() {
         let root = Path::new("/cache/proj");
         let plan = plan(
             root,
             &[
                 sel("a-core", PackageKind::Core),
-                sel("a-wasm", PackageKind::Wasm),
+                sel("a-napi", PackageKind::Napi),
                 sel("a-server", PackageKind::Server),
             ],
             true,
         );
-        assert_eq!(plan.len(), 2, "wasm must be its own invocation: {plan:#?}");
+        assert_eq!(plan.len(), 1, "every package shares the host invocation: {plan:#?}");
         assert_eq!(plan[0].triple(), None);
-        assert_eq!(plan[1].triple(), Some(WASM_TRIPLE));
-        assert_eq!(plan[0].packages(), vec!["a-core", "a-server"]);
-        assert_eq!(plan[1].packages(), vec!["a-wasm"]);
+        assert_eq!(plan[0].packages(), vec!["a-core", "a-napi", "a-server"]);
     }
 
     #[test]
