@@ -498,6 +498,24 @@ fn user_record_changed(a: &super::User, b: &super::User) -> bool {
     }
     false
 }
+fn __user_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &["id", "email"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if __unknown.is_empty() {
+        return None;
+    }
+    __unknown.sort_unstable();
+    Some(
+        format!(
+            "unknown query parameter `{}`; accepted parameters: {}", __unknown
+            .join("`, `"), __ACCEPTED.join(", ")
+        ),
+    )
+}
 async fn subscribe_user(
     Query(params): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
@@ -507,6 +525,10 @@ async fn subscribe_user(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __user_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_user_subscription(socket, db, params))
 }
@@ -566,6 +588,10 @@ async fn subscribe_live_user(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __user_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_user_live_query(socket, db, params))
 }

@@ -87,6 +87,67 @@ fn report(uri: &str, status: u16, needle: &str, got: u16, body: String) {
     }
 }
 
+fn handshake(addr: std::net::SocketAddr, uri: &str) -> (u16, String) {
+    use std::io::{Read, Write};
+
+    let mut sock = std::net::TcpStream::connect(addr).expect("connect");
+    let req = format!(
+        "GET {uri} HTTP/1.1\r\n\
+         Host: {addr}\r\n\
+         Connection: Upgrade\r\n\
+         Upgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    );
+    sock.write_all(req.as_bytes()).expect("write handshake");
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok();
+    let mut raw: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 1024];
+    loop {
+        let text = String::from_utf8_lossy(&raw).to_string();
+        if let Some(end) = text.find("\r\n\r\n") {
+            let head = &text[..end];
+            let status = head
+                .split_whitespace()
+                .nth(1)
+                .and_then(|c| c.parse::<u16>().ok())
+                .unwrap_or(0);
+            let length = head
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            let body = &text[end + 4..];
+            if status == 101 || body.len() >= length {
+                return (status, body.to_string());
+            }
+        }
+        match sock.read(&mut buf) {
+            Ok(0) | Err(_) => {
+                let text = String::from_utf8_lossy(&raw).to_string();
+                return (0, text);
+            }
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+        }
+    }
+}
+
+async fn expect_ws(state: &Arc<RwLock<Database>>, uri: &str, status: u16, needle: &str) {
+    let router = api::create_router(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    let target = uri.to_string();
+    let (got, body) = tokio::task::spawn_blocking(move || handshake(addr, &target))
+        .await
+        .expect("handshake task");
+    server.abort();
+    report(uri, status, needle, got, body);
+}
+
 fn seed(dir: &str) -> Arc<RwLock<Database>> {
     let mut db = Database::open_at(std::path::PathBuf::from(dir));
     db.transaction(|tx| {
@@ -158,6 +219,21 @@ async fn main() {
     expect(&state, "/api/instrument?order=up", 400, "`up`").await;
     expect(&state, "/api/instrument?sort=symbol&order=", 400, "unknown order").await;
     expect(&state, "/api/slot?sort=1&order=sideways", 400, "`sideways`").await;
+
+    expect_ws(&state, "/subscribe/instrument", 101, "").await;
+    expect_ws(&state, "/subscribe/instrument?symbol=AAA", 101, "").await;
+    expect_ws(&state, "/live-query/instrument?symbol=AAA&lot_size=1", 101, "").await;
+    expect_ws(&state, "/subscribe/rank?order=1", 101, "").await;
+
+    expect_ws(&state, "/subscribe/instrument?symbl=AAA", 400, "symbl").await;
+    expect_ws(&state, "/subscribe/instrument?symbl=AAA", 400, "accepted parameters: id, symbol, venue, lot_size, created_at").await;
+    expect_ws(&state, "/subscribe/tick?prce=1", 400, "prce").await;
+    expect_ws(&state, "/subscribe/instrument?meta=x", 400, "meta").await;
+    expect_ws(&state, "/subscribe/instrument?limit=1", 400, "limit").await;
+    expect_ws(&state, "/live-query/instrument?symbl=AAA", 400, "symbl").await;
+    expect_ws(&state, "/live-query/instrument?sort=symbol", 400, "sort").await;
+    expect_ws(&state, "/live-query/instrument?as_of=1", 400, "as_of").await;
+    expect_ws(&state, "/live-query/rank?ordr=1", 400, "accepted parameters: id, order").await;
 
     finish();
 }

@@ -649,6 +649,49 @@ impl ApiGenerator {
         }
     }
 
+    fn stream_refusal_fn_ident(model: &forgedb_parser::Model) -> proc_macro2::Ident {
+        format_ident!("__{}_stream_param_refusal", Self::to_snake_case(&model.name))
+    }
+
+    fn generate_stream_refusal(model: &forgedb_parser::Model) -> TokenStream {
+        let refuse_fn = Self::stream_refusal_fn_ident(model);
+        let filterable: Vec<&str> = model
+            .fields
+            .iter()
+            .filter(|f| Self::is_filterable_field(&f.field_type))
+            .map(|f| f.name.as_str())
+            .collect();
+        quote! {
+            fn #refuse_fn(params: &HashMap<String, String>) -> Option<String> {
+                const __ACCEPTED: &[&str] = &[#(#filterable),*];
+                let mut __unknown: Vec<&str> = params
+                    .keys()
+                    .map(|__k| __k.as_str())
+                    .filter(|__k| !__ACCEPTED.contains(__k))
+                    .collect();
+                if __unknown.is_empty() {
+                    return None;
+                }
+                __unknown.sort_unstable();
+                Some(format!(
+                    "unknown query parameter `{}`; accepted parameters: {}",
+                    __unknown.join("`, `"),
+                    __ACCEPTED.join(", ")
+                ))
+            }
+        }
+    }
+
+    fn stream_refusal_guard(model: &forgedb_parser::Model) -> TokenStream {
+        let refuse_fn = Self::stream_refusal_fn_ident(model);
+        quote! {
+            if let Some(__refusal) = #refuse_fn(&params) {
+                return (StatusCode::BAD_REQUEST, Json(json!({ "error": __refusal })))
+                    .into_response();
+            }
+        }
+    }
+
     fn generate_list_sort(model: &forgedb_parser::Model) -> TokenStream {
         let model_name = format_ident!("{}", model.name);
         let sort_fn = format_ident!("{}_apply_sort", Self::to_snake_case(&model.name));
@@ -948,7 +991,8 @@ impl ApiGenerator {
             .collect();
 
         let record_changed = Self::generate_record_changed(model);
-
+        let stream_refusal = Self::generate_stream_refusal(model);
+        let stream_guard = Self::stream_refusal_guard(model);
 
         quote! {
             fn #filter_fn(record: &super::#model_name, params: &HashMap<String, String>) -> bool {
@@ -961,6 +1005,8 @@ impl ApiGenerator {
 
             #record_changed
 
+            #stream_refusal
+
             async fn #subscribe_fn(
                 Query(params): Query<HashMap<String, String>>,
                 headers: axum::http::HeaderMap,
@@ -971,6 +1017,7 @@ impl ApiGenerator {
                 if !allowed.permits(__origin_of(&headers)) {
                     return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
                 }
+                #stream_guard
                 ws.on_upgrade(move |socket| #handle_fn(socket, db, params))
             }
 
@@ -1030,7 +1077,7 @@ impl ApiGenerator {
         let id_field = Self::id_field_ident(model);
         let id_type = Self::id_parse_type(schema, model);
         let model_name_str = &model.name;
-
+        let stream_guard = Self::stream_refusal_guard(model);
 
         quote! {
             async fn #subscribe_fn(
@@ -1043,6 +1090,7 @@ impl ApiGenerator {
                 if !allowed.permits(__origin_of(&headers)) {
                     return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
                 }
+                #stream_guard
                 ws.on_upgrade(move |socket| #handle_fn(socket, db, params))
             }
 
