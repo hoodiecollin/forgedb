@@ -122,7 +122,7 @@ id = "s335-cache"
 isolated = true
 
 [generate]
-targets = ["rust", "api", "openapi", "stubs", "ffi", "node-runtime", "python-runtime", "go-runtime", "browser-replica"]
+targets = ["rust", "api", "openapi", "stubs", "ffi", "node-runtime", "python-runtime", "go-runtime"]
 
 [runtime]
 replication = true
@@ -160,7 +160,7 @@ fn scenario_20_every_consumer_of_an_app_links_one_database() {
         "core/src/lib.rs is not the generated database"
     );
 
-    for kind in ["ffi", "napi", "pyo3", "wasm"] {
+    for kind in ["ffi", "napi", "pyo3"] {
         let lib = read(&app.join(kind).join("src/lib.rs"));
         assert!(
             flat_contains(&lib, "use forgedb_core as database;"),
@@ -482,56 +482,6 @@ fn scenario_22_a_serverless_core_builds_without_utoipa() {
     assert!(
         out.status.success(),
         "a core with no utoipa does not build:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-#[test]
-#[ignore = "compiles a generated cache workspace for wasm32; run with --ignored"]
-fn the_replica_member_builds_for_wasm32() {
-    let installed = Command::new("rustup")
-        .args(["target", "list", "--installed"])
-        .output();
-    let have_wasm = installed
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("wasm32-unknown-unknown"))
-        .unwrap_or(false);
-    if !have_wasm {
-        eprintln!("skipping: wasm32-unknown-unknown is not installed");
-        return;
-    }
-
-    let fx = Fixture::generate(FULL_TARGETS, &[("schema.forge", SCHEMA)]);
-    fx.patch_substrate();
-
-    let name = format!(
-        "{}-wasm",
-        fx.container().file_name().unwrap().to_string_lossy()
-    );
-    let members = read(&fx.project_root().join("Cargo.toml"));
-    let listed = common::manifest_str_array(&members, &["workspace", "members"]);
-    assert!(
-        listed.iter().any(|m| m.ends_with("/wasm")),
-        "no wasm member in the root manifest's [workspace].members: {listed:?}\n{members}"
-    );
-
-    let manifest = read(&fx.container().join("wasm/Cargo.toml"));
-    let pkg_name = common::manifest_str(&manifest, &["package", "name"])
-        .expect("the wasm manifest declares a package name");
-    assert!(
-        pkg_name.ends_with("-wasm"),
-        "expected a `-wasm` package, got `{pkg_name}` (derived guess was `{name}`)"
-    );
-
-    let out = fx.cargo(&[
-        "check",
-        "-p",
-        &pkg_name,
-        "--target",
-        "wasm32-unknown-unknown",
-    ]);
-    assert!(
-        out.status.success(),
-        "the emitted replica does not build for wasm32:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
 }

@@ -126,10 +126,10 @@ fn scenario_29_exactly_one_rust_generator_invocation_exists() {
 }
 
 #[test]
-fn the_output_directory_no_longer_receives_the_four_moved_packages() {
+fn the_output_directory_no_longer_receives_the_three_moved_packages() {
     let dir = project(
         "moved",
-        "\"rust\", \"api\", \"ffi\", \"node-runtime\", \"python-runtime\", \"browser-replica\", \"go-runtime\"",
+        "\"rust\", \"api\", \"ffi\", \"node-runtime\", \"python-runtime\", \"go-runtime\"",
     );
     ok(&forgedb(&dir, &["generate", "all", "--schema", "schema.forge"]), "generate all");
 
@@ -149,21 +149,19 @@ fn the_output_directory_no_longer_receives_the_four_moved_packages() {
     assert!(outdir.join("napi/index.d.ts").is_file(), "no declarations in generated/napi/");
     assert!(outdir.join("pyo3/forgedb.py").is_file(), "no Python module in generated/pyo3/");
     assert!(outdir.join("pyo3/forgedb.pyi").is_file(), "no Python stub in generated/pyo3/");
-    assert!(!outdir.join("replica/src").exists(), "replica/src/ was not moved");
-    assert!(!outdir.join("replica/Cargo.toml").exists(), "replica/Cargo.toml was not moved");
-    assert!(outdir.join("replica/client/replica-client.ts").is_file());
-    assert!(outdir.join("replica/client/replica-worker.js").is_file());
+    assert!(!outdir.join("replica").exists(), "the removed browser replica was emitted");
 
     assert!(outdir.join("go/forgedb.go").is_file());
     assert!(outdir.join("go/forgedb.h").is_file());
 
     let cache = container(&dir, "moved");
-    for pkg in ["core", "server", "ffi", "napi", "pyo3", "wasm"] {
+    for pkg in ["core", "server", "ffi", "napi", "pyo3"] {
         assert!(
             cache.join(pkg).join("Cargo.toml").is_file(),
             "cache is missing the `{pkg}` package"
         );
     }
+    assert!(!cache.join("wasm").exists(), "the removed browser package was planned");
 }
 
 #[test]
@@ -177,7 +175,6 @@ fn scenario_30_a_superseded_file_becomes_a_compile_error_idempotently() {
     write(&outdir.join("pyo3/pyproject.toml"), "[build-system]\nrequires = [\"maturin\"]\n");
     write(&outdir.join("napi/src/lib.rs"), "// stale generated wrapper\n");
     write(&outdir.join("napi/package.json"), "{ \"name\": \"mine\" }\n");
-    write(&outdir.join("replica/src/database.rs"), "// stale generated database\n");
     write(&outdir.join("go/go.mod"), "module forgedb\n\ngo 1.21\n");
 
     let untouched = ["pyo3/pyproject.toml", "napi/package.json", "go/go.mod"];
@@ -204,7 +201,6 @@ fn scenario_30_a_superseded_file_becomes_a_compile_error_idempotently() {
         "ffi/src/lib.rs",
         "pyo3/src/database.rs",
         "napi/src/lib.rs",
-        "replica/src/database.rs",
     ] {
         assert!(
             std::fs::read_to_string(outdir.join(rel)).unwrap().contains("compile_error!"),

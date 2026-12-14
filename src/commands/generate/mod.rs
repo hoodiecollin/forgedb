@@ -2,7 +2,7 @@ use crate::{error::CliError, ui, Result};
 use forgedb_codegen::{
     ApiGenerator, FfiGenerator, GoGenerator, GoSdkGenerator, NapiGenerator, OpenApiGenerator,
     PyO3Generator, PythonSdkGenerator, RustGenerator, RustSdkGenerator, StubGenerator,
-    TypeScriptGenerator, WasmGenerator,
+    TypeScriptGenerator,
 };
 use forgedb_parser::Parser;
 use std::fs;
@@ -14,7 +14,6 @@ mod in_tree;
 pub enum GenerateMode {
     Sdk,
     Runtime,
-    Replica,
 }
 
 impl GenerateMode {
@@ -22,7 +21,6 @@ impl GenerateMode {
         match self {
             GenerateMode::Sdk => "--sdk",
             GenerateMode::Runtime => "--runtime",
-            GenerateMode::Replica => "--replica",
         }
     }
 }
@@ -285,9 +283,6 @@ pub fn run(options: GenerateOptions) -> Result<()> {
             write_file(&path, &result.code)?;
             generated_files.push((path, result));
         }
-        "wasm" => {
-            generate_wasm_replica(&ctx, &mut cache, &mut generated_files)?;
-        }
         "ffi" => {
             generate_ffi_engine(&ctx, &mut cache, &mut generated_files, FfiReason::Declared)?;
         }
@@ -312,7 +307,7 @@ pub fn run(options: GenerateOptions) -> Result<()> {
         _ => {
             return Err(CliError::Other(format!(
                 "Unknown target: {}. Valid: standalone (all, rust, api, openapi, stubs, ffi, transform) \
-                 or runtime × mode (python|node|bun|browser with --sdk/--runtime/--replica)",
+                 or runtime × mode (python|node|bun|go with --sdk/--runtime)",
                 target
             )));
         }
@@ -448,10 +443,6 @@ fn generate_all(
         let stub_path = stubs_dir.join("README.md");
         write_file(&stub_path, &stub_result.code)?;
         files.push((stub_path, stub_result));
-    }
-
-    if opt_in("wasm") {
-        generate_wasm_replica(ctx, cache, files)?;
     }
 
     if opt_in("ffi") {
@@ -621,49 +612,6 @@ fn generate_napi_binding(
         napi_result.code,
         &[("build.rs", NapiGenerator::build_rs_scaffold().to_string())],
     );
-    Ok(())
-}
-
-fn generate_wasm_replica(
-    ctx: &Emit<'_>,
-    cache: &mut CacheEmission,
-    files: &mut Vec<(PathBuf, forgedb_codegen::GeneratedCode)>,
-) -> Result<()> {
-    if cache.wrapper(&crate::naming::PackageKind::Wasm).is_some() {
-        return Ok(());
-    }
-    ensure_database(ctx, cache, files)?;
-
-    let wasm_result =
-        WasmGenerator::generate(ctx.schema).map_err(|e| CliError::CodeGeneration(e.to_string()))?;
-    cache.plan_wrapper(
-        crate::naming::PackageKind::Wasm,
-        WasmGenerator::cargo_toml(
-            &ctx.naming.package(&crate::naming::PackageKind::Wasm),
-            &ctx.naming.package(&crate::naming::PackageKind::Core),
-        ),
-        wasm_result.code,
-        &[],
-    );
-
-    let client_dir = ctx.output.join("replica").join("client");
-    fs::create_dir_all(&client_dir)?;
-    let client_result = WasmGenerator::generate_client(ctx.schema)
-        .map_err(|e| CliError::CodeGeneration(e.to_string()))?;
-    let client_path = client_dir.join("replica-client.ts");
-    write_file(&client_path, &client_result.code)?;
-    files.push((client_path, client_result));
-
-    let worker_path = client_dir.join("replica-worker.js");
-    write_file(
-        &worker_path,
-        &WasmGenerator::worker_bootstrap_with_config(ctx.gen_config),
-    )?;
-    ui::info(&format!(
-        "  ✓ {} (static worker bootstrap)",
-        worker_path.display()
-    ));
-
     Ok(())
 }
 
@@ -879,24 +827,22 @@ fn resolve_target(raw: &str, mode: Option<GenerateMode>) -> Result<String> {
                     .to_string(),
             ));
         }
-        "wasm" => {
-            return Err(CliError::Other(
-                "`generate wasm` was renamed — use `generate browser --replica`".to_string(),
-            ));
+        "wasm" | "browser" => {
+            return Err(retired_browser_target(&format!("generate {target}")));
         }
         _ => {}
     }
 
-    let runtimes = ["python", "node", "bun", "browser", "go"];
+    let runtimes = ["python", "node", "bun", "go"];
     if !runtimes.contains(&target.as_str()) {
         return Err(CliError::Other(format!(
             "Unknown target: {target}. Valid: standalone (all, rust, api, openapi, stubs, ffi, transform) \
-             or a runtime (python, node, bun, browser) with --sdk/--runtime/--replica"
+             or a runtime (python, node, bun, go) with --sdk/--runtime"
         )));
     }
     let mode = mode.ok_or_else(|| {
         CliError::Other(format!(
-            "`generate {target}` needs a mode — one of --sdk, --runtime, --replica"
+            "`generate {target}` needs a mode — one of --sdk, --runtime"
         ))
     })?;
 
@@ -907,17 +853,18 @@ fn resolve_target(raw: &str, mode: Option<GenerateMode>) -> Result<String> {
         ("go", GenerateMode::Runtime) => Ok("go".to_string()),
         ("python", GenerateMode::Sdk) => Ok("python-sdk".to_string()),
         ("go", GenerateMode::Sdk) => Ok("go-sdk".to_string()),
-        ("browser", GenerateMode::Replica) => Ok("wasm".to_string()),
-
-        ("node", GenerateMode::Replica) | ("bun", GenerateMode::Replica) => Err(CliError::Other(
-            "`generate node|bun --replica` (server-side WASM replica, #121) is not yet implemented"
-                .to_string(),
-        )),
         (rt, m) => Err(CliError::Other(format!(
             "`generate {rt} {}` is not a supported runtime × mode combination",
             m.flag()
         ))),
     }
+}
+
+pub fn retired_browser_target(spelling: &str) -> CliError {
+    CliError::Other(format!(
+        "`{spelling}` was removed.\n\n{}",
+        crate::targets::BROWSER_REMOVAL
+    ))
 }
 
 fn find_schema_file() -> Result<String> {
@@ -1113,7 +1060,7 @@ fn reconcile_napi_package_json(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-const MOVED_PACKAGES: [&str; 4] = ["ffi", "napi", "pyo3", "replica"];
+const MOVED_PACKAGES: [&str; 3] = ["ffi", "napi", "pyo3"];
 
 const MOVED_PACKAGE_FILES: [&str; 2] = ["lib.rs", "database.rs"];
 

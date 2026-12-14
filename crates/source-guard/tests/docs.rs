@@ -46,14 +46,14 @@ impl Foo {
 }
 
 #[test]
-fn a_wasm32_gated_item_is_not_an_attachment_point_but_the_host_branch_is() {
+fn a_cfg_gated_item_is_still_an_attachment_point() {
     let src = r#"
-#[cfg(target_arch = "wasm32")]
-pub struct W { pub f: u8 }
-#[cfg(not(target_arch = "wasm32"))]
-pub struct H { pub f: u8 }
+#[cfg(unix)]
+pub struct U { pub f: u8 }
+#[cfg(not(unix))]
+pub struct N { pub f: u8 }
 "#;
-    assert_eq!(keys(src, &[]), vec!["crate", "H", "H.f"]);
+    assert_eq!(keys(src, &[]), vec!["crate", "U", "U.f", "N", "N.f"]);
 }
 
 #[test]

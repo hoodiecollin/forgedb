@@ -53,7 +53,7 @@ enum Commands {
         #[arg(long, group = "gen_mode")]
         runtime: bool,
 
-        #[arg(long, group = "gen_mode")]
+        #[arg(long, hide = true)]
         replica: bool,
 
         #[arg(long)]
@@ -460,6 +460,11 @@ fn run(cli: Cli) -> Result<()> {
             from,
             to,
         } => {
+            if replica {
+                return Err(commands::generate::retired_browser_target(&format!(
+                    "generate {target} --replica"
+                )));
+            }
             let schema_path = project::find_schema(schema.as_deref())?;
             let governing = project::govern_for_schema(explicit_config, &schema_path)?;
             let project = governing.identify_reported()?;
@@ -471,8 +476,6 @@ fn run(cli: Cli) -> Result<()> {
                 Some(commands::generate::GenerateMode::Sdk)
             } else if runtime {
                 Some(commands::generate::GenerateMode::Runtime)
-            } else if replica {
-                Some(commands::generate::GenerateMode::Replica)
             } else {
                 None
             };

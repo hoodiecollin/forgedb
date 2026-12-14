@@ -88,8 +88,10 @@ never issues them). Enabled when `FORGEDB_JWT_PUBKEY` is set:
 |---|---|---|
 | `FORGEDB_JWT_PUBKEY` | *(unset)* | path to the IdP's PEM public (verification) key |
 | `FORGEDB_JWT_ALG` | `RS256` | signature algorithm (asymmetric only) |
-| `FORGEDB_JWT_ISSUER` | *(unset)* | expected `iss` |
-| `FORGEDB_JWT_AUDIENCE` | *(unset)* | expected `aud` |
+| `FORGEDB_JWT_ISSUER` | *(unset)* | expected `iss`; a token without `iss` is rejected |
+| `FORGEDB_JWT_AUDIENCE` | *(unset)* | expected `aud`; a token without `aud` is rejected |
+| `FORGEDB_JWT_ALLOW_MISSING_ISSUER` | `false` | `true` accepts a token with no `iss` |
+| `FORGEDB_JWT_ALLOW_MISSING_AUDIENCE` | `false` | `true` accepts a token with no `aud` |
 | `FORGEDB_TENANT_CLAIM` | `tenant` | claim carrying the tenant id |
 | `FORGEDB_JWT_LEEWAY` | `60` | clock-skew leeway (seconds) |
 

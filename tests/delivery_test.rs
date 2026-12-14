@@ -298,7 +298,7 @@ fn scenario_10_the_delivery_table_has_no_wildcard_arm() {
         table.body_text_because("listing the arms in the failure message")
     );
     let arms = table.match_arm_paths();
-    for kind in ["Napi", "Pyo3", "Ffi", "Core", "Server", "Wasm", "Transform", "Engine"] {
+    for kind in ["Napi", "Pyo3", "Ffi", "Core", "Server", "Transform", "Engine"] {
         assert!(
             arms.iter().any(|a| a == kind || a.ends_with(&format!("::{kind}"))),
             "`{kind}` has no arm in the delivery table — the match is not total: {arms:?}"

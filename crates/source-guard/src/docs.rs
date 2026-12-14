@@ -83,17 +83,6 @@ fn is_public(vis: &syn::Visibility) -> bool {
     matches!(vis, syn::Visibility::Public(_))
 }
 
-fn wasm32_gated(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|a| {
-        if !a.path().is_ident("cfg") {
-            return false;
-        }
-        let mut rendered = a.meta.to_token_stream().to_string();
-        rendered.retain(|c| !c.is_whitespace());
-        rendered.contains("target_arch=\"wasm32\"") && !rendered.contains("not(target_arch=\"wasm32\")")
-    })
-}
-
 fn doc_attr_of(attrs: &[syn::Attribute]) -> Option<DocAttr> {
     let mut literal_lines: Vec<String> = Vec::new();
     let mut includes: Vec<String> = Vec::new();
@@ -148,7 +137,7 @@ fn push(
 fn visit_fields(fields: &syn::Fields, owner: &str, out: &mut Vec<DocSite>) {
     if let syn::Fields::Named(named) = fields {
         for f in &named.named {
-            if wasm32_gated(&f.attrs) || !is_public(&f.vis) {
+            if !is_public(&f.vis) {
                 continue;
             }
             let Some(ident) = f.ident.as_ref() else { continue };
@@ -170,13 +159,13 @@ fn self_type_name(ty: &syn::Type) -> Option<String> {
 fn visit_item(item: &syn::Item, stack: &mut Vec<String>, out: &mut Vec<DocSite>) {
     match item {
         syn::Item::Fn(f) => {
-            if wasm32_gated(&f.attrs) || !is_public(&f.vis) {
+            if !is_public(&f.vis) {
                 return;
             }
             push(out, key_for(stack, &f.sig.ident.to_string()), &f.attrs, Some(&f.vis), f.sig.ident.span());
         }
         syn::Item::Struct(s) => {
-            if wasm32_gated(&s.attrs) || !is_public(&s.vis) {
+            if !is_public(&s.vis) {
                 return;
             }
             let key = key_for(stack, &s.ident.to_string());
@@ -184,7 +173,7 @@ fn visit_item(item: &syn::Item, stack: &mut Vec<String>, out: &mut Vec<DocSite>)
             visit_fields(&s.fields, &key, out);
         }
         syn::Item::Union(u) => {
-            if wasm32_gated(&u.attrs) || !is_public(&u.vis) {
+            if !is_public(&u.vis) {
                 return;
             }
             let key = key_for(stack, &u.ident.to_string());
@@ -192,22 +181,16 @@ fn visit_item(item: &syn::Item, stack: &mut Vec<String>, out: &mut Vec<DocSite>)
             visit_fields(&syn::Fields::Named(u.fields.clone()), &key, out);
         }
         syn::Item::Enum(e) => {
-            if wasm32_gated(&e.attrs) || !is_public(&e.vis) {
+            if !is_public(&e.vis) {
                 return;
             }
             let key = key_for(stack, &e.ident.to_string());
             push(out, key.clone(), &e.attrs, Some(&e.vis), e.ident.span());
             for v in &e.variants {
-                if wasm32_gated(&v.attrs) {
-                    continue;
-                }
                 let vkey = format!("{key}.{}", v.ident);
                 push(out, vkey.clone(), &v.attrs, None, v.ident.span());
                 if let syn::Fields::Named(named) = &v.fields {
                     for f in &named.named {
-                        if wasm32_gated(&f.attrs) {
-                            continue;
-                        }
                         let Some(ident) = f.ident.as_ref() else { continue };
                         push(out, format!("{vkey}.{ident}"), &f.attrs, None, ident.span());
                     }
@@ -215,25 +198,25 @@ fn visit_item(item: &syn::Item, stack: &mut Vec<String>, out: &mut Vec<DocSite>)
             }
         }
         syn::Item::Type(t) => {
-            if wasm32_gated(&t.attrs) || !is_public(&t.vis) {
+            if !is_public(&t.vis) {
                 return;
             }
             push(out, key_for(stack, &t.ident.to_string()), &t.attrs, Some(&t.vis), t.ident.span());
         }
         syn::Item::Const(c) => {
-            if wasm32_gated(&c.attrs) || !is_public(&c.vis) {
+            if !is_public(&c.vis) {
                 return;
             }
             push(out, key_for(stack, &c.ident.to_string()), &c.attrs, Some(&c.vis), c.ident.span());
         }
         syn::Item::Static(s) => {
-            if wasm32_gated(&s.attrs) || !is_public(&s.vis) {
+            if !is_public(&s.vis) {
                 return;
             }
             push(out, key_for(stack, &s.ident.to_string()), &s.attrs, Some(&s.vis), s.ident.span());
         }
         syn::Item::Trait(t) => {
-            if wasm32_gated(&t.attrs) || !is_public(&t.vis) {
+            if !is_public(&t.vis) {
                 return;
             }
             let key = key_for(stack, &t.ident.to_string());
@@ -245,14 +228,11 @@ fn visit_item(item: &syn::Item, stack: &mut Vec<String>, out: &mut Vec<DocSite>)
                     syn::TraitItem::Type(ty) => (&ty.attrs, &ty.ident),
                     _ => continue,
                 };
-                if wasm32_gated(attrs) {
-                    continue;
-                }
                 push(out, format!("{key}.{ident}"), attrs, None, ident.span());
             }
         }
         syn::Item::Impl(i) => {
-            if wasm32_gated(&i.attrs) || i.trait_.is_some() {
+            if i.trait_.is_some() {
                 return;
             }
             let Some(owner) = self_type_name(&i.self_ty) else {
@@ -266,14 +246,14 @@ fn visit_item(item: &syn::Item, stack: &mut Vec<String>, out: &mut Vec<DocSite>)
                     syn::ImplItem::Type(ty) => (&ty.attrs, &ty.vis, &ty.ident),
                     _ => continue,
                 };
-                if wasm32_gated(attrs) || !is_public(vis) {
+                if !is_public(vis) {
                     continue;
                 }
                 push(out, format!("{key}.{ident}"), attrs, Some(vis), ident.span());
             }
         }
         syn::Item::Mod(m) => {
-            if wasm32_gated(&m.attrs) || !is_public(&m.vis) {
+            if !is_public(&m.vis) {
                 return;
             }
             let name = m.ident.to_string();

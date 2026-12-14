@@ -48,10 +48,6 @@ pub struct GenConfig {
 
     pub metrics: bool,
 
-    pub wasm_commit_debounce_ms: u64,
-
-    pub wasm_commit_max_frames: u64,
-
     pub replication_log_retention: u64,
 
     pub web: bool,
@@ -77,8 +73,6 @@ impl GenConfig {
         page_max_limit: 1000,
         web: true,
         metrics: true,
-        wasm_commit_debounce_ms: 250,
-        wasm_commit_max_frames: 100,
         replication_log_retention: 0,
     };
 

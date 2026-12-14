@@ -93,8 +93,6 @@ impl ApiGenerator {
             tokens.extend(Self::generate_live_query(schema, model));
         }
 
-        tokens.extend(Self::generate_replication_handler());
-
         tokens.extend(Self::generate_ops_handlers(schema));
 
         let openapi_tokens = Self::generate_openapi_doc(schema)?;
@@ -1003,79 +1001,6 @@ impl ApiGenerator {
         }
     }
 
-    fn generate_replication_handler() -> TokenStream {
-        quote! {
-            async fn __replicate(
-                Query(params): Query<HashMap<String, String>>,
-                headers: axum::http::HeaderMap,
-                axum::Extension(allowed): axum::Extension<AllowedOrigins>,
-                ws: WebSocketUpgrade,
-                State(db): State<Arc<RwLock<super::Database>>>,
-            ) -> Response {
-                if !allowed.permits(__origin_of(&headers)) {
-                    return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
-                }
-                ws.on_upgrade(move |socket| __handle_replicate(socket, db, params))
-            }
-
-            async fn __handle_replicate(
-                mut socket: WebSocket,
-                db: Arc<RwLock<super::Database>>,
-                params: HashMap<String, String>,
-            ) {
-                let after: u64 = params
-                    .get("after")
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
-
-                let broker = { db.read().await.broker.clone() };
-                let Some(broker) = broker else {
-                    let _ = socket.send(Message::Close(None)).await;
-                    return;
-                };
-
-                let catch = match broker.lock() {
-                    Ok(b) => b.catch_up_from(after, usize::MAX),
-                    Err(_) => return,
-                };
-                let Ok(mut catch) = catch else { return };
-
-                for ev in &catch.replayed {
-                    if socket
-                        .send(Message::Binary(ev.to_wire().into()))
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-
-                let boundary = catch.boundary;
-                loop {
-                    match catch.receiver.recv().await {
-                        Ok(ev) => {
-                            if ev.offset <= boundary {
-                                continue;
-                            }
-                            if socket
-                                .send(Message::Binary(ev.to_wire().into()))
-                                .await
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                            let _ = socket.send(Message::Close(None)).await;
-                            break;
-                        }
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            }
-        }
-    }
-
     fn generate_live_query(schema: &Schema, model: &forgedb_parser::Model) -> TokenStream {
         let model_name = format_ident!("{}", model.name);
         let delta_name = format_ident!("{}LiveDelta", model.name);
@@ -1361,7 +1286,6 @@ impl ApiGenerator {
             fn __data_routes() -> Router<Arc<RwLock<super::Database>>> {
                 Router::new()
                     #(#routes)*
-                    .route("/replicate", get(__replicate))
             }
 
             fn __ops_routes() -> Router<Arc<RwLock<super::Database>>> {

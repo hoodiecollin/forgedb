@@ -9313,14 +9313,12 @@ impl RustGenerator {
             .collect();
 
         quote! {
-            #[cfg(not(target_arch = "wasm32"))]
             pub struct CoordinatedDatabase {
                 shared: SharedDatabase,
                 coordinator: std::sync::Arc<forgedb_coordinator::client::CoordinatorClient>,
                 last_refreshed_lsn: std::sync::atomic::AtomicU64,
             }
 
-            #[cfg(not(target_arch = "wasm32"))]
             impl CoordinatedDatabase {
                 pub fn transaction_coordinated<T>(
                     &self,
@@ -9483,7 +9481,6 @@ impl RustGenerator {
                 }
             }
 
-            #[cfg(not(target_arch = "wasm32"))]
             impl Database {
                 pub(crate) fn __peer_refresh(&mut self) {
                     #(#peer_refresh_arms)*

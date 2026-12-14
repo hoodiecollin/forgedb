@@ -36,17 +36,12 @@ forgedb-changefeed = "0.2"
 forgedb-wal = "0.2"
 forgedb-compaction = "0.1"
 forgedb-txn = "0.1"
+forgedb-coordinator = "0.2"
 regex = "1"
 rust_decimal = {{ version = "1", features = ["serde-with-str"] }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
-{utoipa}
-# The multi-process write coordinator is native-only (Unix sockets + fs2); the
-# browser replica cfg-gates its entire surface out, so it must not be a
-# dependency on wasm32 or `core` stops building for the replica.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-forgedb-coordinator = "0.2"
-"#
+{utoipa}"#
         )
     }
 
@@ -182,16 +177,20 @@ mod tests {
     }
 
     #[test]
-    fn the_coordinator_is_target_gated() {
-        let manifest = CorePackage::cargo_toml("app-core", &cfg(false));
-        let gate = manifest
-            .find("[target.'cfg(not(target_arch = \"wasm32\"))'.dependencies]")
-            .expect("no target gate");
-        let coordinator = manifest.find("forgedb-coordinator").expect("no coordinator");
-        assert!(
-            coordinator > gate,
-            "forgedb-coordinator must sit under the wasm32 gate:\n{manifest}"
-        );
+    fn the_coordinator_is_a_plain_dependency() {
+        for web in [true, false] {
+            let manifest = CorePackage::cargo_toml("app-core", &cfg(web));
+            let parsed: toml::Value = toml::from_str(&manifest).expect("core manifest parses");
+            assert_eq!(
+                parsed["dependencies"]["forgedb-coordinator"].as_str(),
+                Some("0.2"),
+                "forgedb-coordinator is pinned in [dependencies]:\n{manifest}"
+            );
+            assert!(
+                parsed.get("target").is_none(),
+                "no target-gated dependency table remains (#593):\n{manifest}"
+            );
+        }
     }
 
     #[test]

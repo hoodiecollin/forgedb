@@ -102,7 +102,6 @@ impl Fixture {
         for dir in [
             "storage",
             "storage-native",
-            "storage-web",
             "types",
             "changefeed",
             "wal",
