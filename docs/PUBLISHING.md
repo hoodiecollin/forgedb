@@ -7,10 +7,10 @@ compatibility policy is in [SEMVER.md](./SEMVER.md), and the crate catalog is in
 ## What is published
 
 - **Substrate crates**, which generated code links against: `forgedb-types`, `forgedb-storage`
-  with its backends `forgedb-storage-native` and `forgedb-storage-web`, `forgedb-wal`,
+  with its backend `forgedb-storage-native`, `forgedb-wal`,
   `forgedb-changefeed`, `forgedb-auth`, `forgedb-query-params`, `forgedb-compaction`,
-  `forgedb-txn`, `forgedb-coordinator`. These are a stable API. (`forgedb-storage-web` is being
-  removed, #593.)
+  `forgedb-txn`, `forgedb-coordinator`. These are a stable API. `forgedb-storage-web` was
+  removed in 0.6.0 (#593) and is no longer published.
 - **Compiler internals**, published only so `cargo install forgedb` builds from the registry:
   `forgedb-parser`, `forgedb-codegen`, `forgedb-validation`, `forgedb-migrations`,
   `forgedb-backup`, `forgedb-watcher`, `forgedb-lsp-server`, and the `forgedb` CLI itself. They
@@ -64,8 +64,8 @@ A crate must be on crates.io before anything that depends on it. Dependencies fi
 ```text
 forgedb-types  forgedb-wal  forgedb-changefeed  forgedb-auth
 forgedb-query-params  forgedb-compaction  forgedb-txn
-forgedb-storage-native  forgedb-storage-web            (need wal)
-forgedb-storage                                        (needs both backends)
+forgedb-storage-native                                 (needs wal)
+forgedb-storage                                        (needs storage-native)
 forgedb-coordinator                                    (needs txn, changefeed)
 forgedb-validation  forgedb-migrations
 forgedb-parser                                         (needs validation)
@@ -94,7 +94,6 @@ Generated code pins substrate versions. The pins are emitted from:
 - `crates/codegen/src/server_pkg.rs`: the REST server
 - `crates/codegen/src/transform.rs`: the offline data-migration programs
 - `crates/codegen/src/engine.rs`: the engine-format migration crate
-- `crates/codegen/src/wasm.rs`: the browser replica, until #593 removes it
 
 The NAPI, PyO3 and FFI wrappers reach substrate through the core crate and pin none. When a
 substrate bump changes what generated code needs, update these pins, plus the version tables in
