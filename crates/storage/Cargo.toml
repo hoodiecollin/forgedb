@@ -3,13 +3,10 @@ name = "forgedb-storage"
 version = "0.3.0"
 edition.workspace = true
 license = "MIT OR Apache-2.0"
-description = "Columnar storage facade for ForgeDB — re-exports the native positional-file backend on host targets and the in-memory-arena browser backend (IndexedDB/OPFS) on wasm32. Generated code links this crate and stays byte-identical across targets."
+description = "Columnar storage facade for ForgeDB — re-exports the native positional-file backend. Generated code links this crate by name."
 repository = "https://github.com/hoodiecollin/forgedb"
-keywords = ["database", "storage", "forgedb", "wasm"]
+keywords = ["database", "storage", "forgedb"]
 categories = ["database"]
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[dependencies]
 forgedb-storage-native = { path = "../storage-native", version = "0.2.0" }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-forgedb-storage-web = { path = "../storage-web", version = "0.2.0" }

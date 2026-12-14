@@ -47,11 +47,8 @@ fn no_substrate_crate_reads_auto_sequences() {
 }
 
 #[test]
-fn auto_sequences_is_declared_only_by_the_two_manifest_backends() {
-    let expected = [
-        PathBuf::from("storage-native/src/lib.rs"),
-        PathBuf::from("storage-web/src/manifest.rs"),
-    ];
+fn auto_sequences_is_declared_only_by_the_manifest_backend() {
+    let expected = [PathBuf::from("storage-native/src/lib.rs")];
     let crates_dir = repo_root().join("crates");
 
     let mut found = Vec::new();
@@ -70,8 +67,8 @@ fn auto_sequences_is_declared_only_by_the_two_manifest_backends() {
     assert_eq!(
         found,
         expected,
-        "the set of substrate types declaring `auto_sequences` changed. The two \
-         `Manifest` backends are the sanctioned holders (one per target, never \
-         both in a build); a third declaration means sequence state has spread."
+        "the set of substrate types declaring `auto_sequences` changed. The native \
+         `Manifest` is the sanctioned holder; a second declaration means sequence state \
+         has spread."
     );
 }
