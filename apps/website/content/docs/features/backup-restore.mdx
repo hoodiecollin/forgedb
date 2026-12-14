@@ -70,7 +70,7 @@ Every archive header records a `base_offset`: the durable replication broker's
 broker only after its column commit, so every frame at or below `base_offset` is already present
 in the archive's committed bytes. Replay therefore starts strictly after it, applying only
 frames in `(base_offset .. target]` by their opaque broker offset — never a decoded field —
-through the same `apply_frame` the [browser read-replica](/docs/features/browser-replica/) uses.
+through the generated `apply_frame`.
 
 During replay the broker is detached so replayed mutations don't re-record into the log being
 read, then reattached. Replay is idempotent by id: the superseding-version append (each write
