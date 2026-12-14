@@ -16,7 +16,6 @@ pub enum PackageKind {
     Napi,
     Pyo3,
     Ffi,
-    Wasm,
     Transform { from: u32, to: u32 },
     Engine { from: u32, to: u32 },
 }
@@ -29,7 +28,6 @@ impl PackageKind {
             PackageKind::Napi => "napi".to_string(),
             PackageKind::Pyo3 => "pyo3".to_string(),
             PackageKind::Ffi => "ffi".to_string(),
-            PackageKind::Wasm => "wasm".to_string(),
             PackageKind::Transform { from, to } => format!("transform-{from}-{to}"),
             PackageKind::Engine { from, to } => format!("engine-{from}-{to}"),
         }
@@ -42,7 +40,6 @@ impl PackageKind {
             "napi" => return Some(PackageKind::Napi),
             "pyo3" => return Some(PackageKind::Pyo3),
             "ffi" => return Some(PackageKind::Ffi),
-            "wasm" => return Some(PackageKind::Wasm),
             _ => {}
         }
 
@@ -76,9 +73,15 @@ impl PackageKind {
     pub fn is_default_member(&self) -> bool {
         !matches!(
             self,
-            PackageKind::Wasm | PackageKind::Transform { .. } | PackageKind::Engine { .. }
+            PackageKind::Transform { .. } | PackageKind::Engine { .. }
         )
     }
+}
+
+pub const RETIRED_PACKAGE_DIRS: &[&str] = &["wasm"];
+
+pub fn is_retired_package_dir(name: &str) -> bool {
+    RETIRED_PACKAGE_DIRS.contains(&name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -277,7 +280,6 @@ mod tests {
             PackageKind::Napi,
             PackageKind::Pyo3,
             PackageKind::Ffi,
-            PackageKind::Wasm,
             PackageKind::Transform { from: 1, to: 2 },
             PackageKind::Engine { from: 7, to: 8 },
         ];
@@ -305,19 +307,19 @@ mod tests {
             "transform-a-b",
             "engine-1-",
             "coreish",
+            "wasm",
         ] {
             assert_eq!(PackageKind::from_dir(name), None, "{name} was claimed");
         }
     }
 
     #[test]
-    fn default_members_excludes_exactly_wasm_transform_engine() {
+    fn default_members_excludes_exactly_transform_engine() {
         assert!(PackageKind::Core.is_default_member());
         assert!(PackageKind::Server.is_default_member());
         assert!(PackageKind::Napi.is_default_member());
         assert!(PackageKind::Pyo3.is_default_member());
         assert!(PackageKind::Ffi.is_default_member());
-        assert!(!PackageKind::Wasm.is_default_member());
         assert!(!PackageKind::Transform { from: 1, to: 2 }.is_default_member());
         assert!(!PackageKind::Engine { from: 1, to: 2 }.is_default_member());
     }
@@ -325,7 +327,6 @@ mod tests {
     #[test]
     fn prune_ownership_splits_the_three_commands() {
         assert_eq!(PackageKind::Core.owner(), PruneOwner::GenerateBuild);
-        assert_eq!(PackageKind::Wasm.owner(), PruneOwner::GenerateBuild);
         assert_eq!(
             PackageKind::Transform { from: 1, to: 2 }.owner(),
             PruneOwner::MigrateBuild
@@ -334,6 +335,15 @@ mod tests {
             PackageKind::Engine { from: 1, to: 2 }.owner(),
             PruneOwner::MigrateEngine
         );
+    }
+
+    #[test]
+    fn a_retired_package_dir_is_recognised_but_is_no_kind() {
+        assert!(is_retired_package_dir("wasm"));
+        assert_eq!(PackageKind::from_dir("wasm"), None);
+        for name in ["core", "server", "napi", "pyo3", "ffi", "transform-1-2", "engine-1-2"] {
+            assert!(!is_retired_package_dir(name), "{name} is a live kind");
+        }
     }
 
     #[test]

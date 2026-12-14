@@ -4,12 +4,12 @@
 set -euo pipefail
 W=/tmp/forgedb-cargo-stream
 rm -rf "$W"
-mkdir -p "$W/blog-h-core/src" "$W/ffi/src" "$W/server/src" "$W/replica/src"
+mkdir -p "$W/blog-h-core/src" "$W/ffi/src" "$W/server/src"
 
 cat > "$W/Cargo.toml" <<'EOF'
 [workspace]
 resolver = "3"
-members = ["blog-h-core", "ffi", "server", "replica"]
+members = ["blog-h-core", "ffi", "server"]
 EOF
 
 # package name == last path segment -> cargo abbreviates the package_id
@@ -59,26 +59,9 @@ EOF
 echo 'fn main() { println!("cargo::rerun-if-changed=build.rs"); }' > "$W/server/build.rs"
 echo 'fn main() { println!("hi"); }' > "$W/server/src/main.rs"
 
-# the wasm arm: a cdylib that lands as a `.wasm`
-cat > "$W/replica/Cargo.toml" <<'EOF'
-[package]
-name = "blog-h-wasm"
-version = "0.1.0"
-edition = "2024"
-
-[lib]
-name = "blog_h_wasm"
-crate-type = ["cdylib"]
-EOF
-echo 'pub fn v() -> u32 { 3 }' > "$W/replica/src/lib.rs"
-
 cd "$W"
 CARGO_TARGET_DIR="$W/target" cargo build --release \
   -p blog-h-core -p blog-h-ffi -p blog-h-server \
   --message-format=json-render-diagnostics \
   > "$W/native.json" 2> "$W/native.stderr"
-CARGO_TARGET_DIR="$W/target" cargo build --release \
-  --target wasm32-unknown-unknown -p blog-h-wasm \
-  --message-format=json-render-diagnostics \
-  > "$W/wasm.json" 2> "$W/wasm.stderr"
-wc -l "$W/native.json" "$W/wasm.json"
+wc -l "$W/native.json"
