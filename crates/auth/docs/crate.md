@@ -19,7 +19,10 @@ string, [`Authenticator::authenticate`]:
 2. selects a public key by the header's `kid` from a [`KeySource`] (static PEM
    keys, a parsed JWK Set, or a JWKS URL kept fresh in the background);
 3. verifies the signature and validates `exp` and, when present, `nbf` (both
-   with [`AuthConfig::leeway_secs`] of skew), `iss` and `aud` where configured, and
+   with [`AuthConfig::leeway_secs`] of skew), `iss` and `aud` where configured
+   (a configured claim must be present unless
+   [`AuthConfig::allow_missing_issuer`] or
+   [`AuthConfig::allow_missing_audience`] says otherwise), and
    the presence of every [`AuthConfig::required_claims`] entry;
 4. reads [`AuthConfig::tenant_claim`] and compares it with the process tenant
    by string equality; a mismatch is [`AuthError::TenantMismatch`], the only

@@ -241,6 +241,10 @@ pub struct AuthConfig {
     pub issuer: Option<String>,
     #[doc = include_str!("../docs/AuthConfig.audience.md")]
     pub audience: Option<String>,
+    #[doc = include_str!("../docs/AuthConfig.allow_missing_issuer.md")]
+    pub allow_missing_issuer: bool,
+    #[doc = include_str!("../docs/AuthConfig.allow_missing_audience.md")]
+    pub allow_missing_audience: bool,
     #[doc = include_str!("../docs/AuthConfig.tenant_claim.md")]
     pub tenant_claim: String,
     #[doc = include_str!("../docs/AuthConfig.leeway_secs.md")]
@@ -255,6 +259,8 @@ impl Default for AuthConfig {
             algorithms: vec![Algorithm::RS256],
             issuer: None,
             audience: None,
+            allow_missing_issuer: false,
+            allow_missing_audience: false,
             tenant_claim: "tenant".to_string(),
             leeway_secs: 60,
             required_claims: Vec::new(),
@@ -311,7 +317,14 @@ impl Authenticator {
         validation.algorithms = self.config.algorithms.clone();
         validation.leeway = self.config.leeway_secs;
         validation.validate_nbf = true;
-        validation.set_required_spec_claims(&["exp"]);
+        let mut required_spec_claims = vec!["exp"];
+        if self.config.issuer.is_some() && !self.config.allow_missing_issuer {
+            required_spec_claims.push("iss");
+        }
+        if self.config.audience.is_some() && !self.config.allow_missing_audience {
+            required_spec_claims.push("aud");
+        }
+        validation.set_required_spec_claims(&required_spec_claims);
         if let Some(iss) = &self.config.issuer {
             validation.set_issuer(&[iss]);
         }
