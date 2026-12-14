@@ -592,13 +592,14 @@ impl ApiGenerator {
             quote! {}
         } else {
             quote! {
-                if let Some(__order) = params.get("order") {
-                    if forgedb_query_params::SortOrder::from_str(__order).is_none() {
-                        return Some(format!(
-                            "unknown order `{}`; expected asc or desc",
-                            __order
-                        ));
-                    }
+                if let Some(__order) = params
+                    .get("order")
+                    .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+                {
+                    return Some(format!(
+                        "unknown order `{}`; expected asc or desc",
+                        __order
+                    ));
                 }
             }
         };
