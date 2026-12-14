@@ -31,8 +31,10 @@
 //   FORGEDB_JWT_ALGS     comma-separated signature-algorithm allowlist (default:
 //                        RS256; asymmetric only). FORGEDB_JWT_ALG (singular) is
 //                        still accepted for one algorithm.
-//   FORGEDB_JWT_ISSUER   expected `iss`
-//   FORGEDB_JWT_AUDIENCE expected `aud`
+//   FORGEDB_JWT_ISSUER   expected `iss`; a token without `iss` is rejected
+//   FORGEDB_JWT_AUDIENCE expected `aud`; a token without `aud` is rejected
+//   FORGEDB_JWT_ALLOW_MISSING_ISSUER    `true` accepts a token with no `iss`
+//   FORGEDB_JWT_ALLOW_MISSING_AUDIENCE  `true` accepts a token with no `aud`
 //   FORGEDB_TENANT_CLAIM claim carrying the tenant id (default: tenant)
 //   FORGEDB_JWT_LEEWAY   clock-skew leeway seconds (default: 60)
 //   FORGEDB_JWKS_URL     JWKS endpoint (.well-known/jwks.json) — fetched over
@@ -241,6 +243,8 @@ fn build_authenticator(tenant: Option<&str>) -> Option<forgedb_auth::Authenticat
         algorithms,
         issuer: std::env::var("FORGEDB_JWT_ISSUER").ok(),
         audience: std::env::var("FORGEDB_JWT_AUDIENCE").ok(),
+        allow_missing_issuer: env_flag("FORGEDB_JWT_ALLOW_MISSING_ISSUER"),
+        allow_missing_audience: env_flag("FORGEDB_JWT_ALLOW_MISSING_AUDIENCE"),
         tenant_claim: std::env::var("FORGEDB_TENANT_CLAIM").unwrap_or_else(|_| "tenant".to_string()),
         leeway_secs: std::env::var("FORGEDB_JWT_LEEWAY")
             .ok()
@@ -267,6 +271,19 @@ fn build_authenticator(tenant: Option<&str>) -> Option<forgedb_auth::Authenticat
     Some(forgedb_auth::Authenticator::new(cfg, keys, tenant))
 }
 
+/// Read a boolean switch from the environment: unset or empty is `false`.
+/// Any value other than `true`/`false`/`1`/`0` refuses to start, so a typo
+/// cannot silently leave a security check in a state the operator did not pick.
+fn env_flag(name: &str) -> bool {
+    match std::env::var(name) {
+        Err(_) => false,
+        Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "false" | "0" => false,
+            "true" | "1" => true,
+            other => panic!("{name}={other:?} is not a boolean (true/false/1/0) — refusing to start"),
+        },
+    }
+}
 
 /// `$FORGEDB_HOME`, else `~/.forgedb` — resolved the same way the CLI resolves
 /// it, so the C4 guard above cannot disagree with where the cache actually is.
