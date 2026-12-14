@@ -171,15 +171,9 @@ pub fn create(opts: MigrateCreateOptions) -> Result<()> {
     let rename_proposals = detected.rename_proposals;
 
     if changes.is_empty() {
-        save_schema_snapshot(&migrations_dir, &new_src)?;
         let lineage =
             forgedb_migrations::MigrationLineage::load(&migrations_dir).map_err(map_err)?;
-        forgedb_migrations::save_versioned_schema(
-            &migrations_dir,
-            lineage.current_schema_version(),
-            &new_src,
-        )
-        .map_err(map_err)?;
+        seed_missing_lineage(&migrations_dir, lineage.current_schema_version(), &new_src)?;
         ui::success("No schema changes detected (snapshot up to date)");
         return Ok(());
     }
@@ -1009,6 +1003,23 @@ fn save_schema_snapshot(migrations_dir: &std::path::Path, schema_src: &str) -> R
     std::fs::write(snapshot_path(migrations_dir), schema_src).map_err(|e| {
         CliError::Migration(format!("Failed to write schema snapshot: {}", e))
     })?;
+    Ok(())
+}
+
+fn seed_missing_lineage(migrations_dir: &Path, current_version: u32, new_src: &str) -> Result<()> {
+    let snapshot = snapshot_path(migrations_dir);
+    let versioned = forgedb_migrations::versioned_schema_path(migrations_dir, current_version);
+    let recorded = std::fs::read_to_string(&snapshot)
+        .or_else(|_| std::fs::read_to_string(&versioned))
+        .unwrap_or_else(|_| new_src.to_string());
+
+    if !snapshot.exists() {
+        save_schema_snapshot(migrations_dir, &recorded)?;
+    }
+    if !versioned.exists() {
+        forgedb_migrations::save_versioned_schema(migrations_dir, current_version, &recorded)
+            .map_err(map_err)?;
+    }
     Ok(())
 }
 

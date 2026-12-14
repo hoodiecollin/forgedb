@@ -625,3 +625,110 @@ fn test_a_nested_enum_and_struct_change_reach_the_differ() {
         "a struct field reorder must be reported against the storing field:\n{reorder_struct}"
     );
 }
+
+const V1_RECOMMENTED: &str =
+    "// stock-keeping widgets\nWidget {\n  id: +uuid\n  sku: &string\n  qty: u32\n}\n";
+
+fn migrate_create(dir: &Path, desc: &str) -> String {
+    let out = forgedb(dir)
+        .args(["migrate", "create", desc, "--schema", "schema.forge"])
+        .output()
+        .expect("run migrate create");
+    assert!(out.status.success(), "{desc}:\n{}", combined(&out));
+    strip_ansi(&combined(&out))
+}
+
+// REGRESSION(#454): a no-change `migrate create` rewrote the recorded lineage from the current source
+#[test]
+fn test_a_no_change_create_leaves_the_recorded_lineage_untouched() {
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("forgedb.toml"), CONFIG).unwrap();
+
+    fs::write(dir.join("schema.forge"), V1).unwrap();
+    migrate_create(dir, "baseline");
+
+    fs::write(dir.join("schema.forge"), V1_RECOMMENTED).unwrap();
+    let log = migrate_create(dir, "comment_only");
+    assert!(
+        log.contains("No schema changes detected"),
+        "a comment-only edit must take the no-change branch:\n{log}"
+    );
+
+    let v1 = fs::read_to_string(dir.join("migrations/schemas/v1.forge")).unwrap();
+    assert_eq!(
+        v1, V1,
+        "migrations/schemas/v1.forge records what v1 WAS; a run that recorded no \
+         migration has no business rewriting it from today's source"
+    );
+    let snapshot = fs::read_to_string(dir.join("migrations/.schema-snapshot.forge")).unwrap();
+    assert_eq!(
+        snapshot, V1,
+        "the snapshot is the base the next diff runs against; overwriting it on a \
+         no-change run hides whatever the differ could not see from every later run"
+    );
+}
+
+#[test]
+fn test_a_first_create_records_the_baseline_lineage() {
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("forgedb.toml"), CONFIG).unwrap();
+    fs::write(dir.join("schema.forge"), V1).unwrap();
+
+    migrate_create(dir, "baseline");
+
+    assert_eq!(
+        fs::read_to_string(dir.join("migrations/schemas/v1.forge")).unwrap(),
+        V1,
+        "the first create must record the baseline schema as v1"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("migrations/.schema-snapshot.forge")).unwrap(),
+        V1,
+        "the first create must seed the snapshot later diffs run against"
+    );
+}
+
+#[test]
+fn test_a_missing_versioned_schema_is_restored_from_the_snapshot_not_the_source() {
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("forgedb.toml"), CONFIG).unwrap();
+    fs::write(dir.join("schema.forge"), V1).unwrap();
+    migrate_create(dir, "baseline");
+
+    fs::remove_file(dir.join("migrations/schemas/v1.forge")).unwrap();
+    fs::write(dir.join("schema.forge"), V1_RECOMMENTED).unwrap();
+    migrate_create(dir, "repair");
+
+    assert_eq!(
+        fs::read_to_string(dir.join("migrations/schemas/v1.forge")).unwrap(),
+        V1,
+        "a missing v1.forge is restored from the recorded snapshot, the only record of v1"
+    );
+}
+
+#[test]
+fn test_a_missing_snapshot_is_restored_from_the_current_versioned_schema() {
+    let temp = TempDir::new().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("forgedb.toml"), CONFIG).unwrap();
+    fs::write(dir.join("schema.forge"), V1).unwrap();
+    migrate_create(dir, "baseline");
+
+    fs::remove_file(dir.join("migrations/.schema-snapshot.forge")).unwrap();
+    fs::write(dir.join("schema.forge"), V2).unwrap();
+    migrate_create(dir, "repair");
+
+    assert_eq!(
+        fs::read_to_string(dir.join("migrations/schemas/v1.forge")).unwrap(),
+        V1,
+        "v1.forge is the recorded lineage and must survive a run with no snapshot"
+    );
+    let log = migrate_create(dir, "add_note");
+    assert!(
+        log.contains("Created migration"),
+        "with the snapshot restored from v1.forge, the field added since v1 is detected:\n{log}"
+    );
+}
