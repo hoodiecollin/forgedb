@@ -32,8 +32,8 @@ be guessed.
 error: forgedb.toml:4:1: `[generate].targets` is required.
 ```
 
-`["all"]` genuinely means all — including `ffi`, the browser replica, the REST SDKs and the
-three native runtime bindings. Under the old "absent means everything" reading those opt-in
+`["all"]` genuinely means all — including `ffi`, the REST SDKs and the native runtime
+bindings. Under the old "absent means everything" reading those opt-in
 targets were reachable only by listing them, so `all` quietly skipped them.
 
 ### Valid values
@@ -56,16 +56,22 @@ required, so one spelling means one thing in both places:
 | `node-runtime` / `bun-runtime` | `forgedb generate node --runtime` / `... bun --runtime` |
 | `python-runtime` | `forgedb generate python --runtime` |
 | `go-runtime` | `forgedb generate go --runtime` |
-| `browser-replica` | `forgedb generate browser --replica` |
 
 An unknown value is now a **positioned error listing that set**, not a silent no-op —
 `targets = ["napi"]` used to emit nothing at all.
 
-<Callout type="warning" title="`typescript` and `wasm` were renamed">
-The pre-runtime spellings `typescript` and `wasm` still work and **warn**, naming their
-replacements (`node-sdk`, `browser-replica`). They are not silently accepted: `typescript` was
-legal here while `forgedb generate typescript` was a hard error, and a deprecated value that
-behaves identically and says nothing is how the two spellings drifted apart in the first place.
+<Callout type="warning" title="`typescript` was renamed">
+The pre-runtime spelling `typescript` still works and **warns**, naming its replacement
+(`node-sdk`). It is not silently accepted: `typescript` was legal here while `forgedb
+generate typescript` was a hard error, and a deprecated value that behaves identically and
+says nothing is how the two spellings drifted apart in the first place.
+</Callout>
+
+<Callout type="warning" title="`browser-replica` and `wasm` were removed in 0.6.0">
+The browser target is gone, so `browser-replica` and its older spelling `wasm` are errors
+that name the removal rather than the generic unknown-value error. Delete them from
+`targets`. See [upgrading](https://github.com/hoodiecollin/forgedb/blob/main/docs/UPGRADING.md)
+for what replaces the browser read-replica.
 </Callout>
 
 <Callout type="note" title="CLI flags override these">

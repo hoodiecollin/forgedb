@@ -29,14 +29,12 @@ forgedb build [--release] [--output <DIR>] [--schema <PATH>] [--no-api]
 | `--no-api` | bool (false) | Narrow the declared target set: drop `api` and `openapi`. |
 | `--plan` | bool (false) | Print the package set and the exact cargo invocations, and compile nothing. |
 | `--report <PATH>` | path | Write the machine-readable JSON artifact report to `PATH` (`-` = stdout). |
-| `--print-artifact <KIND>` | `core`\|`server`\|`ffi`\|`napi`\|`pyo3`\|`wasm` | Print exactly one absolute artifact path. |
+| `--print-artifact <KIND>` | `core`\|`server`\|`ffi`\|`napi`\|`pyo3` | Print exactly one absolute artifact path. |
 
 <Callout type="note" title="What gets compiled is what you declared">
 `build` compiles the intersection of `[generate].targets` and what generation actually
-emitted — there is no build-time target flag. To build the browser read-replica, declare
-`browser-replica` in `[generate].targets`; `build` then compiles it for
-`wasm32-unknown-unknown` in its own cargo invocation, automatically. The removed
-`--target wasm` errors and names this.
+emitted — there is no build-time target flag, and every artifact is built for the host.
+The `--target` flag was removed and is an error.
 </Callout>
 
 ## Where the artifacts go
@@ -52,7 +50,6 @@ forgedb build
 # ℹ core (rlib):        ~/.forgedb/projects/blog/target/release/libblog_….rlib
 # ℹ server (bin):       ~/.forgedb/projects/blog/target/release/blog_…-server
 # ℹ ffi (staticlib):    ~/.forgedb/projects/blog/target/release/libblog_….a
-# ℹ wasm (cdylib):      ~/.forgedb/projects/blog/target/wasm32-unknown-unknown/release/….wasm
 ```
 
 Two machine-readable surfaces are projections of that same value:
@@ -80,7 +77,7 @@ and prints where each one landed.
 
 Nothing else is copied. The server binary is *reported* rather than delivered — the
 `deploy/` files read its path from `--print-artifact` in the same invocation that produced
-it — and the browser replica's `.wasm` is out of scope.
+it.
 
 <Callout type="note" title="Why C and Go get an archive and not a shared library">
 A shared library records an **absolute** path to where it was built, and copying it does not

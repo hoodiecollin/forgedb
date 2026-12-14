@@ -5,13 +5,13 @@ purpose: "reference"
 ---
 Transpile your schema into code. A target is either a **standalone artifact** (`all`,
 `rust`, `api`, `openapi`, `stubs`, `ffi`, `transform`) or a **runtime** (`python`, `node`,
-`bun`, `go`, `rust`, `browser`) paired with a mode flag (`--sdk`, `--runtime`, or
-`--replica`). The REST client SDKs (`--sdk`) ship for TypeScript, Python, Rust, and Go.
+`bun`, `go`, `rust`) paired with a mode flag (`--sdk` or `--runtime`). The REST client SDKs
+(`--sdk`) ship for TypeScript, Python, Rust, and Go.
 
 ## Synopsis
 
 ```bash
-forgedb generate [target] [--sdk|--runtime|--replica] [flags]
+forgedb generate [target] [--sdk|--runtime] [flags]
 ```
 
 The target defaults to `all`.
@@ -20,7 +20,7 @@ The target defaults to `all`.
 
 | Target | Kind | Produces |
 |---|---|---|
-| `all` | standalone | **Every** target `[generate].targets` declares — the five always-on artifacts (`rust`, TypeScript SDK, `api`, `openapi`, `stubs`) *and* the opt-in ones: `ffi`, the browser replica, the Python/Rust/Go REST SDKs, and the Node/Bun/Python/Go native runtime bindings. |
+| `all` | standalone | **Every** target `[generate].targets` declares — the five always-on artifacts (`rust`, TypeScript SDK, `api`, `openapi`, `stubs`) *and* the opt-in ones: `ffi`, the Python/Rust/Go REST SDKs, and the Node/Bun/Python/Go native runtime bindings. |
 | `rust` | standalone | `database.rs` — the tailored Rust database. |
 | `api` | standalone | `api.rs` — the REST API + OpenAPI document. |
 | `openapi` | standalone | `openapi.json` — the OpenAPI 3.1 document (offline). |
@@ -34,15 +34,19 @@ The target defaults to `all`.
 | `python --runtime` | runtime | PyO3 in-process native binding. |
 | `node --runtime` / `bun --runtime` | runtime | NAPI-RS in-process native binding. |
 | `go --runtime` | runtime | cgo in-process binding over the FFI **static archive**. |
-| `browser --replica` | runtime | WASM in-process read-replica follower. |
 
 <Callout type="warning" title="Standalone targets take no mode">
-Passing `--sdk`/`--runtime`/`--replica` to a bare standalone target (e.g. `api --sdk`)
-is an error, and a runtime target **requires** a mode. The one crossover is `rust`:
-bare `rust` emits the standalone database, while `rust --sdk` emits the REST client
-crate. The `node|bun --replica` combination (server-side WASM replica) is not yet
-implemented and errors explicitly. The old flat verbs `generate typescript` /
-`generate wasm` were renamed — use `node --sdk` / `browser --replica`.
+Passing `--sdk`/`--runtime` to a bare standalone target (e.g. `api --sdk`) is an error, and
+a runtime target **requires** a mode. The one crossover is `rust`: bare `rust` emits the
+standalone database, while `rust --sdk` emits the REST client crate. The old flat verb
+`generate typescript` was renamed — use `node --sdk`.
+</Callout>
+
+<Callout type="warning" title="The browser target was removed in 0.6.0">
+ForgeDB generates nothing for the browser. `generate browser --replica`, the `--replica`
+flag and `generate wasm` were removed with the WASM read-replica, and each one errors naming
+the removal. Browser support may return later under a new design
+([#563](https://github.com/hoodiecollin/forgedb/issues/563)).
 </Callout>
 
 ## Flags
@@ -52,7 +56,6 @@ implemented and errors explicitly. The old flat verbs `generate typescript` /
 | `[target]` | string (`all`) | The artifact or runtime to generate. |
 | `--sdk` | bool | Mode (runtime targets): network REST client. |
 | `--runtime` | bool | Mode (runtime targets): in-process native FFI binding. |
-| `--replica` | bool | Mode (runtime targets): in-process read-replica follower. |
 | `--check` | bool (false) | Verify nothing needs regeneration (CI mode); do not write. |
 | `-o`, `--output <DIR>` | string (`[generate].output`, else `generated`) | Output directory. The flag is used verbatim; the other two resolve against **the schema's** directory. |
 | `-s`, `--schema <PATH>` | string (auto-discover) | Schema file path. Auto-discovery looks for `schema.forge`, `schema.lang`, `schema.forgedb`. **No config names the schema** — the config that applies is found by walking up from it. |
