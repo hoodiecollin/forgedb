@@ -3,8 +3,7 @@
 ForgeDB's storage is append-only under a row-count anchor, so a backup is a
 lock-free byte snapshot and **point-in-time recovery (PITR)** is "restore a base
 + replay a globally-ordered change log up to a chosen point." No MVCC, no
-per-row versions — the same substrate that powers snapshots and the browser
-read-replica.
+per-row versions — the same substrate that powers snapshots.
 
 The `forgedb` CLI is schema-blind; it snapshots/restores opaque bytes. Replay
 during PITR needs the generated per-model decode/apply logic, so the **replay
@@ -74,7 +73,7 @@ assert_eq!(applied, target);                     // == O_base if the tail is emp
 
 - reads frames via `DurableBroker::read_from` in bounded batches;
 - applies only frames with `base_offset < offset <= target_offset` through the
-  **same** `apply_frame` the browser read-replica uses (dispatch by the opaque
+  generated `apply_frame` (dispatch by the opaque
   model tag — the ordering key is the broker offset, never a decoded field);
 - **detaches the broker during replay** so replayed mutations do not re-record
   into the log it is reading, then re-attaches it;
@@ -95,7 +94,7 @@ recover to.** Concretely:
 - The archive does not carry the log, so archive it (or the source dir's live
   log) alongside your bases. A base at `O_base` plus a log covering
   `(O_base .. target]` is the complete recovery input.
-- A follower/recovery whose `base_offset` is below the log's
+- A recovery whose `base_offset` is below the log's
   `earliest_retained()` has fallen off the retained tail and must re-baseline
   from a newer full base.
 
