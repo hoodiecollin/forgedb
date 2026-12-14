@@ -37,10 +37,7 @@ impl TypeScriptGenerator {
         for model in &schema.models {
             code.push_str(&Self::generate_interface(model)?);
             code.push('\n');
-            code.push_str(&format!(
-                "export type {0}Create = Omit<{0}, 'id'>;\n\n",
-                model.name
-            ));
+            code.push_str(&Self::generate_create_type(model));
             code.push_str(&Self::generate_projection_interfaces(model));
         }
 
@@ -66,6 +63,24 @@ impl TypeScriptGenerator {
         code.push_str("}\n");
 
         Ok(code)
+    }
+
+    fn generate_create_type(model: &forgedb_parser::Model) -> String {
+        let synthesized: Vec<String> = model
+            .fields
+            .iter()
+            .filter(|f| crate::rust::RustGenerator::is_server_synthesized(f))
+            .map(|f| format!("'{}'", f.name))
+            .collect();
+        if synthesized.is_empty() {
+            format!("export type {0}Create = {0};\n\n", model.name)
+        } else {
+            format!(
+                "export type {0}Create = Omit<{0}, {1}>;\n\n",
+                model.name,
+                synthesized.join(" | ")
+            )
+        }
     }
 
     fn generate_projection_interfaces(model: &forgedb_parser::Model) -> String {
