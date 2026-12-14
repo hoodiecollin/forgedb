@@ -150,6 +150,16 @@ fn the_browser_config_targets_name_the_removal() {
 }
 
 #[test]
+fn the_wasm_config_table_names_the_removal() {
+    let tmp = project_with(
+        "[project]\nid = \"removed-surface\"\n\n[generate]\ntargets = [\"rust\"]\n\n[wasm]\ncommit_debounce_ms = 250\n",
+    );
+    let args: &[&str] = &["generate", "--schema", "schema.forge"];
+    let log = forgedb(tmp.path(), args);
+    must_name(&log, args, &["`[wasm]` table was removed", "#593", "forgedb.toml:7:1"]);
+}
+
+#[test]
 fn generate_prunes_a_stale_wasm_package_from_the_build_cache() {
     let tmp = project();
     generate_ok(tmp.path());
