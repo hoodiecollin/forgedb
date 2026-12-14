@@ -24,13 +24,15 @@ pub const VOCABULARY: &[TargetName] = &[
     TargetName { config: "go-runtime", internal: "go", cli: "generate go --runtime" },
     TargetName { config: "go-sdk", internal: "go-sdk", cli: "generate go --sdk" },
     TargetName { config: "rust-sdk", internal: "rust-sdk", cli: "generate rust --sdk" },
-    TargetName { config: "browser-replica", internal: "wasm", cli: "generate browser --replica" },
 ];
 
-pub const DEPRECATED: &[(&str, &str)] = &[
-    ("typescript", "node-sdk"),
-    ("wasm", "browser-replica"),
-];
+pub const DEPRECATED: &[(&str, &str)] = &[("typescript", "node-sdk")];
+
+pub const RETIRED_BROWSER_TARGETS: &[&str] = &["browser-replica", "wasm"];
+
+pub const BROWSER_REMOVAL: &str = "ForgeDB no longer builds anything for the browser or \
+     for `wasm32` (#593): the browser read-replica, its `forgedb-storage-web` backend and \
+     the `/replicate` endpoint were removed. Native targets are unchanged.";
 
 #[derive(Debug)]
 pub struct Resolved {
@@ -59,6 +61,14 @@ pub fn resolve(value: &str) -> Result<Resolved> {
                 row.cli
             )),
         });
+    }
+
+    if RETIRED_BROWSER_TARGETS.contains(&value) {
+        return Err(CliError::Config(format!(
+            "`[generate].targets` value `{value}` was removed.\n\n{BROWSER_REMOVAL}\n\n\
+             Delete `{value}` from `targets` in `forgedb.toml`.\n\nLegal values:\n{}",
+            legal_list()
+        )));
     }
 
     Err(CliError::Config(format!(
@@ -119,7 +129,7 @@ pub fn declared_packages(internal: &[String]) -> Vec<crate::naming::PackageKind>
 
     let has = |name: &str| internal.iter().any(|t| t == name);
 
-    let rust_side = ["rust", "api", "napi", "pyo3", "ffi", "wasm", "go"];
+    let rust_side = ["rust", "api", "napi", "pyo3", "ffi", "go"];
 
     let mut kinds = Vec::new();
     if rust_side.iter().any(|t| has(t)) {
@@ -136,9 +146,6 @@ pub fn declared_packages(internal: &[String]) -> Vec<crate::naming::PackageKind>
     }
     if has("ffi") || has("go") {
         kinds.push(PackageKind::Ffi);
-    }
-    if has("wasm") {
-        kinds.push(PackageKind::Wasm);
     }
     kinds
 }
@@ -179,7 +186,6 @@ mod tests {
             let mode = match words.get(2) {
                 Some(&"--sdk") => Some(GenerateMode::Sdk),
                 Some(&"--runtime") => Some(GenerateMode::Runtime),
-                Some(&"--replica") => Some(GenerateMode::Replica),
                 None => None,
                 other => panic!("unrecognised mode flag in {:?}: {other:?}", row.cli),
             };
@@ -204,13 +210,36 @@ mod tests {
     }
 
     #[test]
+    fn a_retired_browser_target_names_the_removal() {
+        for value in ["browser-replica", "wasm"] {
+            let msg = resolve(value)
+                .expect_err("the browser target was removed")
+                .to_string();
+            assert!(msg.contains(&format!("`{value}` was removed")), "{msg}");
+            assert!(msg.contains("#593"), "{msg}");
+            assert!(msg.contains("browser"), "{msg}");
+            assert!(!msg.starts_with("Unknown"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn no_row_reaches_the_browser() {
+        for row in VOCABULARY {
+            assert_ne!(row.internal, "wasm", "{} still resolves to the browser target", row.config);
+            assert!(!row.cli.contains("browser"), "{} still names the browser", row.cli);
+            assert!(!row.cli.contains("--replica"), "{} still names --replica", row.cli);
+        }
+        assert!(!legal_list().contains("browser"), "{}", legal_list());
+    }
+
+    #[test]
     fn all_expands_to_reach_the_opt_in_targets() {
         let (internal, warnings) = resolve_all(&["all".into()]).expect("resolves");
         assert!(warnings.is_empty());
 
         for expected in [
             "rust", "typescript", "api", "openapi", "stubs",
-            "ffi", "wasm", "napi", "pyo3", "go",
+            "ffi", "napi", "pyo3", "go",
             "rust-sdk", "python-sdk", "go-sdk",
         ] {
             assert!(
@@ -219,6 +248,7 @@ mod tests {
             );
         }
         assert!(!internal.iter().any(|t| t == "all"), "`all` leaked as a target");
+        assert!(!internal.iter().any(|t| t == "wasm"), "`all` still reaches the browser target");
     }
 
     #[test]
@@ -248,10 +278,13 @@ mod tests {
             PackageKind::Napi,
             PackageKind::Pyo3,
             PackageKind::Ffi,
-            PackageKind::Wasm,
         ] {
             assert!(declared.contains(&kind), "`all` does not declare {}", kind.dir());
         }
+        assert!(
+            declared.iter().all(|k| k.dir() != "wasm"),
+            "`all` still declares the browser package: {declared:?}"
+        );
     }
 
     #[test]

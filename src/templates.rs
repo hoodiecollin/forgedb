@@ -138,7 +138,7 @@ output = "generated"
 # "everything", which is the opposite of what an absent list normally reads as.
 # `all` means every target; name them individually to narrow it. The spellings
 # are the same ones the CLI takes: node-sdk, node-runtime, python-runtime,
-# go-runtime, browser-replica, rust, api, openapi, stubs, ffi, *-sdk.
+# go-runtime, rust, api, openapi, stubs, ffi, *-sdk.
 targets = ["all"]
 
 # Generate-time RUNTIME BEHAVIOR (epic #126). These schema-blind knobs are baked
@@ -195,15 +195,6 @@ replication = false
 # Emit the unauthenticated /metrics endpoint (#151). false omits the handler +
 # route entirely (/health, /ready, /snapshot are unaffected).
 # metrics = true
-
-# Generate-time WASM read-replica knobs (epic #126). Substituted into the static,
-# schema-agnostic Worker bootstrap at generate time.
-[wasm]
-# Browser read-replica auto-commit debounce, ms (#148) — trades persist-write
-# frequency vs the tab-close loss window.
-# commit_debounce_ms = 250
-# Commit immediately once this many replication frames are buffered (#148).
-# commit_max_frames = 100
 
 # Note: the generated server's host/port, log level/format, and graceful-shutdown
 # drain timeout are DEPLOY-environment config, read from the environment at
