@@ -47,12 +47,22 @@ struct __ListEnvelope<'a, T: serde::Serialize> {
             description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"
         ),
     ),
-    responses((status = 200, description = "List all User", body = Vec<User>))
+    responses(
+        (status = 200, description = "List all User", body = Vec<User>),
+        (
+            status = 400,
+            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+        )
+    )
 )]
 async fn list_user(
     Query(params): Query<HashMap<String, String>>,
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> Response {
+    if let Some(__refusal) = __user_list_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
     qp.pagination.limit = params
         .get("limit")
@@ -349,6 +359,51 @@ fn user_apply_sort(
     if sort.is_descending() {
         rows.reverse();
     }
+}
+fn __user_list_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "limit",
+        "offset",
+        "sort",
+        "order",
+        "as_of",
+        "id",
+        "email",
+    ];
+    const __SORTABLE: &[&str] = &["id", "email"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if !__unknown.is_empty() {
+        __unknown.sort_unstable();
+        return Some(
+            format!(
+                "unknown query parameter `{}`; accepted parameters: {}", __unknown
+                .join("`, `"), __ACCEPTED.join(", ")
+            ),
+        );
+    }
+    if let Some(__sort) = params.get("sort") {
+        if __sort.contains(',') {
+            return Some(
+                format!(
+                    "sort takes one field, got `{}`; sortable fields: {}", __sort,
+                    __SORTABLE.join(", ")
+                ),
+            );
+        }
+        if !__SORTABLE.contains(&__sort.as_str()) {
+            return Some(
+                format!(
+                    "unknown sort field `{}`; sortable fields: {}", __sort, __SORTABLE
+                    .join(", ")
+                ),
+            );
+        }
+    }
+    None
 }
 fn __user_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("id") {
