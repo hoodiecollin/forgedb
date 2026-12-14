@@ -1,6 +1,6 @@
 Native columnar storage backend for ForgeDB: positional file I/O over per-column files, a physical-layout manifest, a byte-per-row tombstone file, and an advisory single-writer directory lock.
 
-`forgedb-storage-native` is the engine the `forgedb-storage` facade re-exports on non-`wasm32` targets. It is schema-agnostic substrate: it never reads a `.forge` schema and knows nothing about models or fields. Generated code decides the directory layout, opens each column by path, and drives the typed `append_*` / `read_*` calls directly.
+`forgedb-storage-native` is the engine the `forgedb-storage` facade re-exports. It is schema-agnostic substrate: it never reads a `.forge` schema and knows nothing about models or fields. Generated code decides the directory layout, opens each column by path, and drives the typed `append_*` / `read_*` calls directly.
 
 # What the crate provides
 

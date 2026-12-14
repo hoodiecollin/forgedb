@@ -19,15 +19,16 @@ max_cascade_depth = 64     # Tier B — @on_delete(cascade) recursion bound
 
 | Key | Type | Default | Tier | Meaning |
 |---|---|---|---|---|
-| `replication` | bool | `false` | A | Attach the durable replication broker in `open_at`. Required for `/replicate` and the browser read-replica. |
+| `replication` | bool | `false` | A | Attach the durable replication broker in `open_at`. Required for point-in-time recovery. |
 | `changefeed_capacity` | usize | `1024` | B | In-process changefeed broadcast channel capacity and the durable broker's in-memory buffer. |
 | `max_cascade_depth` | u32 | `64` | B | Maximum recursive `@on_delete(cascade)` depth — a structural safety bound against a pathological FK cycle. |
 
 ## `replication` (Tier A, default off)
 
 When `true`, `open_at` attaches a `DurableBroker` that records every committed change to a
-CRC-framed append-only log (`<root>/_replication.log`). It powers the generated
-`/replicate` WebSocket endpoint and the browser read-replica follower.
+CRC-framed append-only log (`<root>/_replication.log`). That log is what
+[point-in-time recovery](/docs/features/backup-restore/) replays on top of a base backup:
+the generated `recover_to` applies its frames through `apply_frame`.
 
 When `false` (the default), no broker is emitted. The write path's `if let Some(broker)`
 guard becomes static dead code the compiler removes.
@@ -36,12 +37,12 @@ guard becomes static dead code the compiler removes.
 With `replication = true`, each `insert`/`update`/`delete` fsyncs the broker log *in
 addition to* the WAL — a **second** `F_FULLFSYNC` barrier. This roughly doubles single-write
 latency (measured ~3.95 ms → ~7.35 ms per insert). The default is off precisely so apps
-that never consume `/replicate` don't pay it. See [durability](/docs/features/durability/)
+that never recover from the log don't pay it. See [durability](/docs/features/durability/)
 and [benchmarks](/docs/benchmarks/).
 </Callout>
 
-Turn it on when you consume the [replication stream](/docs/reference/rest-api/) or run a
-browser read-replica.
+Turn it on when you want point-in-time recovery, and keep the log as long as the oldest base
+backup you may recover from.
 
 ## `changefeed_capacity` (Tier B, default 1024)
 
@@ -59,4 +60,5 @@ stops runaway recursion on a pathological FK cycle. Most schemas never approach 
 ## Related
 
 - [`[storage]`](/docs/config/storage/) — the durability/compaction knobs.
-- [Generated REST API](/docs/reference/rest-api/) — the `/replicate`, `/subscribe`, and `/live-query` routes `replication` and `changefeed_capacity` feed.
+- [Generated REST API](/docs/reference/rest-api/) — the `/subscribe` and `/live-query` routes `changefeed_capacity` feeds.
+- [Backup & restore](/docs/features/backup-restore/) — point-in-time recovery over the replication log.

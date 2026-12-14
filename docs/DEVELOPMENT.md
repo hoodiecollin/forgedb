@@ -471,8 +471,7 @@ TOML
 ```
 
 `[generate].targets` is **required** once a `[generate]` table exists, and `["all"]` means all
-— including the opt-in targets (`ffi`, the browser replica, the REST SDKs, the native runtime
-bindings). Leaving the key out of a declared table is a positioned error, not a default.
+— including the opt-in targets (`ffi`, the REST SDKs, the native runtime bindings). Leaving the key out of a declared table is a positioned error, not a default.
 
 **Generation writes to two places, and the split is the point (#335).** Text you read, commit
 and import goes to the output directory; every Rust file ForgeDB *compiles* goes to the build
@@ -492,7 +491,7 @@ cache, which is the only copy any ForgeDB-driven build reads:
   Cargo.lock  target/                    # ONE resolution + ONE target dir per project
   apps/<member-hash>/core/               # database.rs as src/lib.rs — everything links it
   apps/<member-hash>/server/             # api.rs + a generated main.rs
-  apps/<member-hash>/{napi,pyo3,ffi,wasm}/
+  apps/<member-hash>/{napi,pyo3,ffi}/
 ```
 
 **There is no per-model file.** `RustGenerator` emits one `database.rs` carrying every model,

@@ -59,7 +59,7 @@ default-config baseline (same host/run epoch) — **relative** shape is the sign
 Honest read: on this corpus redb's B-tree reads are faster than ForgeDB's generated
 read path (notably `reverse_fk`, where ForgeDB full-materializes each child — a documented
 residual). ForgeDB's differentiators (typed generated API, no query parser, columnar
-footprint, snapshot/replica) are not what these point/traversal micro-latencies capture;
+footprint, snapshots) are not what these point/traversal micro-latencies capture;
 the value of the comparison is exactly surfacing where the generated path is slower.
 
 ### DuckDB (first cross-engine cut, 2026-07-18, macOS Apple Silicon)
@@ -149,8 +149,7 @@ it is WASM execution, not "being called from JS", that makes PGlite slow.
 PGlite is Postgres 16 built to WebAssembly, run in a single in-process instance with no
 server. It is driven from JavaScript/TypeScript, so it does **not** fit the native Rust
 Criterion suite — it lives in a separate Bun-driven suite (`benchmarks/js/`, **implemented**)
-alongside `bun:sqlite` (as a JS-side sanity anchor) and, later, the ForgeDB **WASM
-read-replica** so the in-process/browser story is measured on its own terms.
+alongside `bun:sqlite` (as a JS-side sanity anchor).
 Reading PGlite (in-process WASM PG) against server PostgreSQL (native, over a socket)
 separates the engine cost from the transport cost — that contrast is the point of
 including it.
@@ -889,7 +888,7 @@ and that the preload actually produces the history it claims).
 
 The weak numbers above are best understood as **four independent axes**, not one "storage is
 slow" verdict: **columnar layout** (kept — smallest footprint), **append-only mutation** (the axis
-under active study — it buys snapshots / lock-free readers / MVCC / replica with no `xmin`/`xmax`,
+under active study — it buys snapshots / lock-free readers / MVCC / point-in-time recovery with no `xmin`/`xmax`,
 at the cost of churn growth + version indirection), **durability policy** (the `F_FULLFSYNC`
 barrier, orthogonal to layout), and **generated-read-path quality** (fixable in codegen and index
 choice). The append-only-vs-in-place comparison is being **measured** rather than asserted (the
@@ -967,7 +966,7 @@ Feed these into the broader perf sweep (not fixes — triage items):
 - **Double fsync barrier per write — RESOLVED by the `[runtime].replication` knob.**
   Historically `open_at` attached a synchronous `FsyncPolicy::Always` replication broker
   unconditionally, so every insert/update/delete paid a second `F_FULLFSYNC` on the critical
-  path even for apps that never consume `/replicate`. `[runtime].replication` now defaults
+  path even for apps that never use the replication log. `[runtime].replication` now defaults
   **OFF** — the broker is now attached only when replication is enabled — which took the
   default durable-write latency from ~7.6 ms to ~3.95 ms (one barrier, on par with
   SQLite-`fullfsync`). The `replication_on` variant (~7.35 ms) is the opt-in two-barrier cost.

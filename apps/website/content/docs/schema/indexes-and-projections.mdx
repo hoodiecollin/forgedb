@@ -115,7 +115,7 @@ selects a declared projection by name. There is no ad-hoc `?fields=` column list
 declared projection names are valid (an unknown name is a 400).
 
 <Callout type="tip" title="Projections shrink reads, not just the wire">
-A projected point-`get` (and the wasm replica path) skips reading the unselected columns
+A projected point-`get` skips reading the unselected columns
 entirely. A projected REST `list` still reads full rows server-side to filter/sort — it
 shrinks only the response body.
 </Callout>

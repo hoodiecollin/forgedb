@@ -109,7 +109,7 @@ FORGEDB_TENANT=acme FORGEDB_DATA=./data ./myblog  # serve tenant acme
 ## Reverse proxy / TLS
 
 Terminate TLS and route hosts/subdomains with nginx or Caddy in front of the bound port.
-Forward the `Upgrade`/`Connection` headers so the change-feed / live-query / replication
+Forward the `Upgrade`/`Connection` headers so the change-feed and live-query
 WebSocket routes work, and forward `Authorization` for the JWT guard:
 
 ```nginx

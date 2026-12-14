@@ -25,8 +25,7 @@ Two classes ship, both fine under the generator-identity rule (see `CLAUDE.md`):
    auth, query-params, compaction, txn, coordinator). Real programmatic APIs that interpret no
    schema.
 2. **Access/transport glue** over the already-generated surface — the language bindings
-   (Python/PyO3, Node+Bun/NAPI-RS, the wasm read-replica transport, and the Golang cgo
-   target, RFC #203). Not covered here — each is generated per schema, not a
+   (Python/PyO3, Node+Bun/NAPI-RS, and the Golang cgo target, RFC #203). Not covered here — each is generated per schema, not a
    standalone crate. They ride the generated native FFI C-ABI and interpret no schema.
 
 A generic, schema-reading query builder or ORM is explicitly **not** substrate and is never
@@ -55,11 +54,10 @@ A mismatch between those two is not cosmetic — it is an open publish gap. See
 
 | Crate | Role |
 |---|---|
-| `forgedb-types` | Core type system (uuid, timestamp, primitives). A `cfg(wasm32)` uuid/getrandom feature for the browser build. |
-| `forgedb-storage` | Columnar storage **facade** — a thin `cfg` re-export selecting a backend by target. Generated code uses only this crate. |
-| `forgedb-storage-native` | Native positional-file columnar backend (host targets). Selected by the facade on non-wasm. |
-| `forgedb-storage-web` | In-memory-arena columnar backend for the browser read-replica (wasm32); async only at the IndexedDB/OPFS hydrate/commit boundary. Byte-identical positional semantics to native. |
-| `forgedb-wal` | Write-ahead log. Generated code links the **opaque `Raw`** record path (bytes + CRC framing + fsync policy + torn-tail recovery). File impl on host, in-memory impl on wasm32. |
+| `forgedb-types` | Core type system (uuid, timestamp, primitives). |
+| `forgedb-storage` | Columnar storage **facade** — a thin re-export of `forgedb-storage-native`. Generated code uses only this crate. |
+| `forgedb-storage-native` | Native positional-file columnar backend, re-exported by the facade. |
+| `forgedb-wal` | Write-ahead log. Generated code links the **opaque `Raw`** record path (bytes + CRC framing + fsync policy + torn-tail recovery). |
 | `forgedb-changefeed` | Field-blind change-feed broadcast **+ durable replication broker** (`durable` module: CRC-framed append-only log at a monotonic global offset; resumable subscription). |
 | `forgedb-auth` | Verify-only JWT + tenant cross-check axum extractor/middleware (static PEM, or opt-in `jwks-http` fetch + background rotation; algorithm-pinned). Injects an opaque `Principal`; knows no model/row. |
 | `forgedb-query-params` | REST query-string parser (URL → generic `Filter`/`Sort`/`Pagination`, limit clamped). All field-aware filtering/sorting is generated per-model; this parses only the string. |
@@ -90,18 +88,16 @@ query-params     (leaf)
 compaction       (leaf)
 txn              (leaf)
 
-wal ──► storage-native ─┐
-wal ──► storage-web  ───┤ cfg-selected by target
-                        └─► storage (facade)
+wal ──► storage-native ──► storage (facade)
 
 txn ─┐
      ├─► coordinator
 changefeed ─┘
 ```
 
-The facade never links both backends at once: `cfg(not(target_arch = "wasm32"))` pulls
-`storage-native`, `cfg(target_arch = "wasm32")` pulls `storage-web`. Their (identical) public
-types therefore never collide.
+The facade has one backend. It stays because generated code and released scaffolds import
+`forgedb_storage` by name. There is no `wasm32` backend: `forgedb-storage-web` was removed in
+0.6.0 (#593).
 
 The on-disk column layout is part of the substrate ABI (see [SEMVER.md §2](./SEMVER.md)) and is
 described in [ARCHITECTURE.md](./ARCHITECTURE.md#storage-model).
@@ -127,8 +123,8 @@ forgedb-coordinator  = "0.2"
 ```
 
 The generated `database.rs` uses the storage facade verbatim
-(`use forgedb_storage::{FixedColumn, VariableColumn, Tombstones};`) and stays byte-identical
-across native and wasm targets — the facade absorbs the target difference. The exact pins the
+(`use forgedb_storage::{FixedColumn, VariableColumn, Tombstones};`) and never names the
+backend crate. The exact pins the
 current CLI emits live in [INSTALL.md](./INSTALL.md); `forgedb init` always pins versions the
 CLI is known-compatible with.
 
@@ -148,9 +144,7 @@ files live in `crates/<dir>/docs/`, keyed on the item's path (`CommitSequencer.t
 `WriteSet.keys.md`, `crate.md` for the root). `make docs-check` fails on an undocumented public
 item, a broken intra-doc link, or a doctest, and `tests/substrate_docs_test.rs` reconciles the
 attributes against the files in both directions. Sidecars carry no runnable examples, as a
-rule. `forgedb-storage`'s page documents the facade only and links `forgedb-storage-native`;
-`forgedb-storage-web` and the wasm32 branches carry no sidecars while the browser target is
-deprecated (#563).
+rule. `forgedb-storage`'s page documents the facade only and links `forgedb-storage-native`.
 
 ## References
 

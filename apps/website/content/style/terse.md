@@ -44,10 +44,10 @@ Answer that. Lead with the outcome and the "why it matters," not the mechanism.
 > Writes are crash-safe. If the process is killed mid-write, you never lose a saved row and
 > the data never corrupts. How that's guaranteed is in Dive deeper.
 
-**Browser replica, terse:**
-> Run the same database in the browser as a read-only local copy that stays in sync with
-> the server. It's for local querying and offline reads — not for going faster than a
-> normal API call. If you just want speed, a cached API client is the lighter choice.
+**Live queries, terse:**
+> Subscribe to a filtered set of rows and get told when a row joins, changes, or leaves
+> it. It runs inside the server process and is best-effort: a client that reconnects
+> starts over. Each change re-runs the query, so a broad filter on a busy model costs more.
 
-Note the limit ("read-only," "not for going faster") stays in the terse body. That is the
-rule, not an option.
+Note the limits ("best-effort," "starts over," "costs more") stay in the terse body. That is
+the rule, not an option.

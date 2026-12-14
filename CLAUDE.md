@@ -99,7 +99,8 @@ These are current GitHub settings, not rules. Changing one is a decision for the
   so `cargo install forgedb` works and have no stable API. `source-guard` is test-only and
   unpublished. Each crate has its own version line; read versions from `crates/*/Cargo.toml` and
   crates.io, never from prose.
-- `crates/storage-web` and the browser target are being removed (#593).
+- ForgeDB has no browser or `wasm32` target; it was removed in #593, and #563 records the wish
+  to support the browser later from a new design.
 - `apps/`: `website` (forgedb.dev), `vscode-forgedb` (the editor extension), `inspector`.
 - `examples/`: example schemas. `docs/SCHEMA.md` is the schema language reference.
 - `docs/ARCHITECTURE.md` describes the architecture. Open GitHub issues are the work list.

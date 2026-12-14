@@ -65,7 +65,7 @@ same reason — it has two defensible readings.
 ### WebSocket routes use the same list, but the default differs
 
 Browsers neither preflight a WebSocket handshake nor apply CORS to one, so
-`/subscribe/<model>`, `/live-query/<model>` and `/replicate` check the `Origin` header
+`/subscribe/<model>` and `/live-query/<model>` check the `Origin` header
 themselves — against the **same** `FORGEDB_CORS_ORIGINS` list.
 
 Note the deliberate asymmetry with unset config: HTTP is effectively closed
@@ -75,7 +75,7 @@ deployments, so it stays open until you set the variable.
 
 When the list *is* set, a handshake carrying a disallowed `Origin` is refused **403
 before the upgrade**. A handshake carrying **no** `Origin` is accepted: native
-`/replicate` followers, CLI tools and tests send none, and rejecting them buys nothing
+clients, CLI tools and tests send none, and rejecting them buys nothing
 — an attacker who controls the client controls the header. Origin checking defends the
 browser threat model, where the browser sets the header and the page cannot forge it.
 It is not a substitute for the JWT guard, which proves *who* is calling rather than
@@ -212,7 +212,7 @@ persistence, no log management).
 
 The bundled-nginx model is gone. Terminate TLS and route hosts/subdomains with
 nginx or Caddy in front of the bound port. Forward the `Upgrade`/`Connection`
-headers so the change-feed / live-query / replication **WebSocket** routes work,
+headers so the change-feed and live-query **WebSocket** routes work,
 and forward `Authorization` for the JWT guard:
 
 ```caddy

@@ -32,7 +32,7 @@ across *separate* transactions, the child's parent must already be committed.)
 
 Tier 2 admits concurrent prepare with serialized commit. The `forgedb-txn` substrate crate provides a `CommitSequencer`: a transaction assembles a `WriteSet` and calls `try_commit(&ws)` at the serialized commit point. The sequencer assigns a monotonic commit LSN and checks the write-set's ids against an in-memory `id → last-committer` map. A `CommitOutcome::Conflict { key }` means another transaction committed a write to `key` first, so the loser runs the Tier-1 truncate and retries; a `CommitOutcome::Committed(lsn)` records the winner's ids into the map.
 
-The map is rebuilt empty on open and is never persisted — it tracks conflict state over in-flight transactions only, so a restart loses nothing that matters and Tier 2 adds no on-disk format. `CommitSequencer` is pure in-memory (no filesystem, no network), which is why the same crate is also linked by the wasm replica scaffold. It knows no model or field; the ids it compares are opaque.
+The map is rebuilt empty on open and is never persisted — it tracks conflict state over in-flight transactions only, so a restart loses nothing that matters and Tier 2 adds no on-disk format. `CommitSequencer` is pure in-memory (no filesystem, no network). It knows no model or field; the ids it compares are opaque.
 
 ## Tier 3 — multi-process writers (single machine)
 
@@ -84,8 +84,7 @@ With the per-row barrier gone, the dominant remaining cost of one very large tra
   section includes the committing writer's fsync barrier. True parallel append would require
   segmented columns — a separate, larger effort, not a tuning knob.
 - **Single machine.** Tier 3 coordinates processes on one host over Unix sockets
-  (`forgedb-coordinator` is native-only; the wasm replica cfg-gates the coordinator surface
-  out entirely). Multi-machine writers — network transport plus consensus — are a separate
+  (`forgedb-coordinator`). Multi-machine writers — network transport plus consensus — are a separate
   future product, not this tier.
 - **Group commit reduces fsyncs, not reindex.** It removes the per-row barrier; it does not
   reduce the commit-time index rebuild for a single huge transaction. Prefer moderate batches.

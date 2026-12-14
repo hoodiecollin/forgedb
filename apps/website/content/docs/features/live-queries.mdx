@@ -66,10 +66,11 @@ predicate parser — the field-aware logic is generated once.
 
 ## Limits
 
-- **Single-process.** Both surfaces are in-process, best-effort broadcasts — there is no
-  cross-process broker on this path. For a durable, resumable, cross-process stream (which
-  feeds the browser read-replica), see the replication broker in
-  [Browser read-replica](/docs/features/browser-replica/).
+- **Single-process and not resumable.** Both surfaces are in-process, best-effort
+  broadcasts. There is no cross-process broker on this path and no offset to resume from:
+  a client that reconnects to `/live-query` starts again from a fresh `Init`. The durable
+  replication log is an input to [point-in-time recovery](/docs/features/backup-restore/),
+  not a stream a client can follow.
 - **Live queries re-run O(rows) per matched event per connection**, with no
   coalescing/debounce. A selective filter re-runs a narrow scan and materializes only the
   matching rows, but a broad filter materializes its whole matching set. This is the scaling
