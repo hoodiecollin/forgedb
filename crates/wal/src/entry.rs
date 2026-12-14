@@ -113,10 +113,10 @@ impl WalEntry {
 
         let total_length = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
 
-        if total_length < 4 {
+        if total_length < 5 {
             return Err(Error::new(
                 ErrorKind::InvalidData,
-                "Entry length too short to contain a checksum",
+                "Entry length too short to contain an operation type and a checksum",
             ));
         }
 

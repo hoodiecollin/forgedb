@@ -13,6 +13,15 @@ fn test_entry_from_bytes_rejects_short_length_prefix() {
     }
 }
 
+// REGRESSION(#566): a record holding only a zero checksum indexed past an empty body.
+#[test]
+fn test_entry_from_bytes_rejects_checksum_only_record_with_zero_crc() {
+    let bytes = [4u8, 0, 0, 0, 0, 0, 0, 0];
+    let result = WalEntry::from_bytes(&bytes);
+    let err = result.expect_err("a record with no body before its checksum must be rejected");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+}
+
 #[test]
 fn test_raw_entry_round_trip_typical_payload() {
     let payload = vec![0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0xFF, 0x42];
