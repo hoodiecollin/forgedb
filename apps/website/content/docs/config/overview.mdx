@@ -107,7 +107,7 @@ also the complete vocabulary.
 | `[runtime]` | Replication, changefeed capacity, cascade depth (Tier A/B). | [\[runtime\]](/docs/config/runtime/) |
 | `[storage]` | fsync policy, WAL checkpoint, compaction (Tier A/B). | [\[storage\]](/docs/config/storage/) |
 | `[transaction]` | Optimistic-concurrency retry knobs (Tier B). | — |
-| `[server]` | Generated REST list-page limits and the `/metrics` endpoint (Tier A/B). | — |
+| `[server]` | Generated REST list-page limits, the `/metrics` endpoint, and whether unknown query keys are refused (Tier A/B). | [\[server\]](/docs/config/server/) |
 | `[wasm]` | Browser read-replica auto-commit debounce and frame ceiling (Tier B). | — |
 | `[tenant]` | The per-tenant data root. | [\[tenant\] & \[auth\]](/docs/config/tenant-auth/) |
 | `[auth]` | Verify-only JWT tenant guard settings (bridges to `FORGEDB_*`). | [\[tenant\] & \[auth\]](/docs/config/tenant-auth/) |

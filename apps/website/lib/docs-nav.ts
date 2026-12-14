@@ -70,6 +70,7 @@ export const docsNav: NavGroup[] = [
       { title: "forgedb.toml overview", href: "/docs/config/overview/" },
       { title: "[runtime]", href: "/docs/config/runtime/" },
       { title: "[storage]", href: "/docs/config/storage/" },
+      { title: "[server]", href: "/docs/config/server/" },
       { title: "[tenant] & [auth]", href: "/docs/config/tenant-auth/" },
       { title: "[generate] & [project]", href: "/docs/config/generate/" },
       { title: "[placement]", href: "/docs/config/placement/" },

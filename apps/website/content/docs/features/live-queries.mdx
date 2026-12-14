@@ -12,7 +12,10 @@ is no second predicate parser to keep in sync.
 ## Change feed — `/subscribe/<model>`
 
 Subscribe to a model to get a typed JSON event on every insert, update, and delete. A
-query string filters the stream by the same fields the REST list endpoint accepts.
+query string filters the stream by the same fields the REST list endpoint accepts. Any
+other key is refused with a `400` before the WebSocket opens. That includes `limit`,
+`sort`, and the other list parameters, because a stream does not apply them. The same
+holds for live queries below.
 
 ```bash
 # Subscribe to filtered inserts/updates/deletes for a model:

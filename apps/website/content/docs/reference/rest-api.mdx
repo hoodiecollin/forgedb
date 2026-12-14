@@ -13,7 +13,7 @@ For a model `Post`, the route base is the kebab-cased model name, under `/api`:
 
 | Method + Route | Purpose | Success | Errors |
 |---|---|---|---|
-| `GET /api/post` | List with filter/sort/paginate. | `200 {data, total, limit, offset}` | `400` unknown query parameter or sort field |
+| `GET /api/post` | List with filter/sort/paginate. | `200 {data, total, limit, offset}` | `400` unknown query parameter, sort field, or sort order |
 | `POST /api/post` | Create a record. | `201 {id}` | `409` unique/FK, `422` field constraint |
 | `GET /api/post/{id}` | Fetch one by id. | `200 <record>` | `404` |
 | `PUT /api/post/{id}` | Replace the whole record. | `200` | `404`, `409`, `422` |
@@ -43,7 +43,7 @@ schema-agnostic `forgedb-query-params` substrate.
 | Param | Applies to | Meaning |
 |---|---|---|
 | `?<field>=<value>` | list | Exact-match filter on a filterable field (typed compare — `?n=3` matches a stored `3.0`). |
-| `?sort=<field>` / `?order=asc\|desc` | list | Sort by one sortable field. An unknown field or a comma-separated list → `400`. |
+| `?sort=<field>` / `?order=asc\|desc` | list | Sort by one sortable field. An unknown field or a comma-separated list → `400`. `order` defaults to `asc`; any value other than `asc` or `desc` (`ascending`, `descending`, and any letter case also accepted) → `400`. |
 | `?limit=` / `?offset=` | list | Pagination (limit is clamped to a maximum). |
 | `?projection=<name>` | get + list | Return only a declared `@projection`'s columns. Unknown name → `400`; absent → full record. |
 | `?as_of=<watermark>` | get + list | Point-in-time read at a row-count watermark (snapshot). Non-numeric → `400`. |
@@ -55,6 +55,15 @@ field or `?views__gte=`, is a `400` that names the key and lists the accepted on
 never answered as if no filter were given. `json` columns are not filterable/sortable (no total
 order). `?projection=` accepts only declared projection names.
 </Callout>
+
+A model that declares a field named `sort` or `order` keeps that key as a filter on the
+field, so its value is not checked as a sort field or a sort direction.
+
+If a proxy or CDN in front of the server adds its own keys, such as cache-busting or
+`utm_*` tracking parameters, set
+[`[server].allow_unknown_query_params = true`](/docs/config/server/). Unknown keys are then
+ignored on the list and WebSocket routes. A bad `?sort=` field, a bad `?order=` value, an
+unknown `?projection=`, and a non-numeric `?as_of=` are still `400`.
 
 The `?as_of=` token is a **row-count watermark**, not a wall-clock instant, and is valid
 only within a compaction epoch — discard pinned tokens after a detected reopen. See
@@ -82,7 +91,7 @@ tenant guard.
 
 | Route | Kind | Payload |
 |---|---|---|
-| `GET /subscribe/<model-kebab>` | Change feed (insert/update/delete/link events). | Typed JSON events, filtered by a generated per-model matcher. |
+| `GET /subscribe/<model-kebab>?<field>=<value>` | Change feed (insert/update/delete/link events). | Typed JSON events, filtered by a generated per-model matcher. |
 | `GET /live-query/<model>?<field>=<value>` | Stateful result-set subscription. | Typed `<Model>LiveDelta` (`Init`/`Added`/`Updated`/`Removed`). |
 | `GET /replicate?after=<offset>` | Durable, resumable replication stream. | Opaque binary `PersistedEvent` frames from a monotonic global offset. |
 
@@ -92,6 +101,10 @@ when the durable broker is attached. Set `[runtime].replication = true` — see
 [`[runtime]`](/docs/config/runtime/). `/subscribe` and `/live-query` are in-process and
 always available; their broadcast buffer is `[runtime].changefeed_capacity`.
 </Callout>
+
+`/subscribe` and `/live-query` accept only filterable fields as query keys. Any other key,
+including `limit`, `sort`, `order`, `as_of`, and `projection`, which a stream does not apply,
+is a `400` naming the key, returned before the WebSocket upgrade.
 
 WebSocket clients send the JWT in the `Authorization` header. Behind a reverse proxy,
 forward the `Upgrade`/`Connection` headers. See
