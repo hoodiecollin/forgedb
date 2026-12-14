@@ -47,7 +47,7 @@ struct __ListEnvelope<'a, T: serde::Serialize> {
         (status = 200, description = "List all User", body = Vec<User>),
         (
             status = 400,
-            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+            description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
         )
     )
 )]
@@ -403,6 +403,12 @@ fn __user_list_param_refusal(params: &HashMap<String, String>) -> Option<String>
             );
         }
     }
+    if let Some(__order) = params
+        .get("order")
+        .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+    {
+        return Some(format!("unknown order `{}`; expected asc or desc", __order));
+    }
     None
 }
 fn __user_is_unfiltered(params: &HashMap<String, String>) -> bool {
@@ -510,7 +516,7 @@ fn __user_scan_sort(
         (status = 200, description = "List all Post", body = Vec<Post>),
         (
             status = 400,
-            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+            description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
         )
     )
 )]
@@ -958,6 +964,12 @@ fn __post_list_param_refusal(params: &HashMap<String, String>) -> Option<String>
             );
         }
     }
+    if let Some(__order) = params
+        .get("order")
+        .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+    {
+        return Some(format!("unknown order `{}`; expected asc or desc", __order));
+    }
     None
 }
 fn __post_is_unfiltered(params: &HashMap<String, String>) -> bool {
@@ -1078,7 +1090,7 @@ fn __post_scan_sort(
         (status = 200, description = "List all Tag", body = Vec<Tag>),
         (
             status = 400,
-            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+            description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
         )
     )
 )]
@@ -1430,6 +1442,12 @@ fn __tag_list_param_refusal(params: &HashMap<String, String>) -> Option<String> 
             );
         }
     }
+    if let Some(__order) = params
+        .get("order")
+        .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+    {
+        return Some(format!("unknown order `{}`; expected asc or desc", __order));
+    }
     None
 }
 fn __tag_is_unfiltered(params: &HashMap<String, String>) -> bool {
@@ -1507,7 +1525,7 @@ fn __tag_scan_sort(
         (status = 200, description = "List all Metric", body = Vec<Metric>),
         (
             status = 400,
-            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+            description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
         )
     )
 )]
@@ -2034,6 +2052,12 @@ fn __metric_list_param_refusal(params: &HashMap<String, String>) -> Option<Strin
             );
         }
     }
+    if let Some(__order) = params
+        .get("order")
+        .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+    {
+        return Some(format!("unknown order `{}`; expected asc or desc", __order));
+    }
     None
 }
 fn __metric_is_unfiltered(params: &HashMap<String, String>) -> bool {
@@ -2395,7 +2419,7 @@ fn __metric_scan_sort(
         (status = 200, description = "List all Doc", body = Vec<Doc>),
         (
             status = 400,
-            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+            description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
         )
     )
 )]
@@ -2847,6 +2871,12 @@ fn __doc_list_param_refusal(params: &HashMap<String, String>) -> Option<String> 
             );
         }
     }
+    if let Some(__order) = params
+        .get("order")
+        .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+    {
+        return Some(format!("unknown order `{}`; expected asc or desc", __order));
+    }
     None
 }
 fn __doc_is_unfiltered(params: &HashMap<String, String>) -> bool {
@@ -3027,6 +3057,24 @@ fn user_record_changed(a: &super::User, b: &super::User) -> bool {
     }
     false
 }
+fn __user_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &["id", "name", "email", "created_at"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if __unknown.is_empty() {
+        return None;
+    }
+    __unknown.sort_unstable();
+    Some(
+        format!(
+            "unknown query parameter `{}`; accepted parameters: {}", __unknown
+            .join("`, `"), __ACCEPTED.join(", ")
+        ),
+    )
+}
 async fn subscribe_user(
     Query(params): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
@@ -3036,6 +3084,10 @@ async fn subscribe_user(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __user_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_user_subscription(socket, db, params))
 }
@@ -3162,6 +3214,24 @@ fn post_record_changed(a: &super::Post, b: &super::Post) -> bool {
     }
     false
 }
+fn __post_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &["id", "title", "views", "published", "created_at"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if __unknown.is_empty() {
+        return None;
+    }
+    __unknown.sort_unstable();
+    Some(
+        format!(
+            "unknown query parameter `{}`; accepted parameters: {}", __unknown
+            .join("`, `"), __ACCEPTED.join(", ")
+        ),
+    )
+}
 async fn subscribe_post(
     Query(params): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
@@ -3171,6 +3241,10 @@ async fn subscribe_post(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __post_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_post_subscription(socket, db, params))
 }
@@ -3254,6 +3328,24 @@ fn tag_record_changed(a: &super::Tag, b: &super::Tag) -> bool {
     }
     false
 }
+fn __tag_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &["id", "name"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if __unknown.is_empty() {
+        return None;
+    }
+    __unknown.sort_unstable();
+    Some(
+        format!(
+            "unknown query parameter `{}`; accepted parameters: {}", __unknown
+            .join("`, `"), __ACCEPTED.join(", ")
+        ),
+    )
+}
 async fn subscribe_tag(
     Query(params): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
@@ -3263,6 +3355,10 @@ async fn subscribe_tag(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __tag_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_tag_subscription(socket, db, params))
 }
@@ -3589,6 +3685,47 @@ fn metric_record_changed(a: &super::Metric, b: &super::Metric) -> bool {
     }
     false
 }
+fn __metric_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "id",
+        "recorded_at",
+        "device_id",
+        "sample_seq",
+        "region",
+        "cpu_pct",
+        "mem_pct",
+        "disk_pct",
+        "net_rx_bytes",
+        "net_tx_bytes",
+        "req_count",
+        "err_count",
+        "p50_micros",
+        "p95_micros",
+        "p99_micros",
+        "queue_depth",
+        "open_conns",
+        "gc_pause_micros",
+        "uptime_secs",
+        "temp_celsius",
+        "throttled",
+        "healthy",
+    ];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if __unknown.is_empty() {
+        return None;
+    }
+    __unknown.sort_unstable();
+    Some(
+        format!(
+            "unknown query parameter `{}`; accepted parameters: {}", __unknown
+            .join("`, `"), __ACCEPTED.join(", ")
+        ),
+    )
+}
 async fn subscribe_metric(
     Query(params): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
@@ -3598,6 +3735,10 @@ async fn subscribe_metric(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __metric_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_metric_subscription(socket, db, params))
 }
@@ -3749,6 +3890,32 @@ fn doc_record_changed(a: &super::Doc, b: &super::Doc) -> bool {
     }
     false
 }
+fn __doc_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "id",
+        "seq",
+        "kind",
+        "body_a",
+        "body_b",
+        "body_c",
+        "body_d",
+    ];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if __unknown.is_empty() {
+        return None;
+    }
+    __unknown.sort_unstable();
+    Some(
+        format!(
+            "unknown query parameter `{}`; accepted parameters: {}", __unknown
+            .join("`, `"), __ACCEPTED.join(", ")
+        ),
+    )
+}
 async fn subscribe_doc(
     Query(params): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
@@ -3758,6 +3925,10 @@ async fn subscribe_doc(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __doc_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_doc_subscription(socket, db, params))
 }
@@ -3813,6 +3984,10 @@ async fn subscribe_live_user(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __user_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_user_live_query(socket, db, params))
 }
@@ -3921,6 +4096,10 @@ async fn subscribe_live_post(
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
     }
+    if let Some(__refusal) = __post_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     ws.on_upgrade(move |socket| handle_post_live_query(socket, db, params))
 }
 async fn handle_post_live_query(
@@ -4028,6 +4207,10 @@ async fn subscribe_live_tag(
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
     }
+    if let Some(__refusal) = __tag_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     ws.on_upgrade(move |socket| handle_tag_live_query(socket, db, params))
 }
 async fn handle_tag_live_query(
@@ -4134,6 +4317,10 @@ async fn subscribe_live_metric(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __metric_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_metric_live_query(socket, db, params))
 }
@@ -4243,6 +4430,10 @@ async fn subscribe_live_doc(
 ) -> Response {
     if !allowed.permits(__origin_of(&headers)) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
+    }
+    if let Some(__refusal) = __doc_stream_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
     }
     ws.on_upgrade(move |socket| handle_doc_live_query(socket, db, params))
 }
