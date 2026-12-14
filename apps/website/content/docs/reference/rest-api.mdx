@@ -13,7 +13,7 @@ For a model `Post`, the route base is the kebab-cased model name, under `/api`:
 
 | Method + Route | Purpose | Success | Errors |
 |---|---|---|---|
-| `GET /api/post` | List with filter/sort/paginate. | `200 {data, total, limit, offset}` | — |
+| `GET /api/post` | List with filter/sort/paginate. | `200 {data, total, limit, offset}` | `400` unknown query parameter or sort field |
 | `POST /api/post` | Create a record. | `201 {id}` | `409` unique/FK, `422` field constraint |
 | `GET /api/post/{id}` | Fetch one by id. | `200 <record>` | `404` |
 | `PUT /api/post/{id}` | Replace the whole record. | `200` | `404`, `409`, `422` |
@@ -43,14 +43,16 @@ schema-agnostic `forgedb-query-params` substrate.
 | Param | Applies to | Meaning |
 |---|---|---|
 | `?<field>=<value>` | list | Exact-match filter on a filterable field (typed compare — `?n=3` matches a stored `3.0`). |
-| `?sort=<field>` / sort direction | list | Sort by a sortable field. |
+| `?sort=<field>` / `?order=asc\|desc` | list | Sort by one sortable field. An unknown field or a comma-separated list → `400`. |
 | `?limit=` / `?offset=` | list | Pagination (limit is clamped to a maximum). |
 | `?projection=<name>` | get + list | Return only a declared `@projection`'s columns. Unknown name → `400`; absent → full record. |
 | `?as_of=<watermark>` | get + list | Point-in-time read at a row-count watermark (snapshot). Non-numeric → `400`. |
 
 <Callout type="note" title="Filters are a closed generated set">
 Only fields the generator marks filterable/sortable are accepted — there is no ad-hoc
-`?fields=` or runtime column list. `json` columns are not filterable/sortable (no total
+`?fields=` or runtime column list. A list request with any other key, such as a misspelled
+field or `?views__gte=`, is a `400` that names the key and lists the accepted ones; it is
+never answered as if no filter were given. `json` columns are not filterable/sortable (no total
 order). `?projection=` accepts only declared projection names.
 </Callout>
 
