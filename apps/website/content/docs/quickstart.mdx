@@ -275,11 +275,9 @@ it **auto-generate every `+` field** — `uuid`, `timestamp`, and integer `u32`/
 You still send the concrete scalar fields plus virtual relation fields as `null` (e.g.
 `"posts":null`).
 
-One honest caveat: the generated **TypeScript** SDK computes its `<Model>Create` type as
-`Omit<Model, 'id'>` — keyed on the literal name `id` rather than on what the server actually
-synthesizes. So it still lists the other `+` fields, and it drops `id` even for a model whose
-identity is not server-assigned. The Rust, Python, and Go SDKs derive the create shape
-correctly ([#259](https://github.com/hoodiecollin/forgedb/issues/259)).
+Every generated SDK's `<Model>Create` type, and the `<Model>Create` schema that
+`openapi.json` documents for `POST`, leave out exactly those `+` fields. A field you assign
+yourself, such as `id: string(4!)`, stays in them.
 </Callout>
 
 Full route set per model: `GET /api/<model>` (list, with `?limit&offset&sort&<field>=`),

@@ -34,6 +34,7 @@ impl OpenApiGenerator {
         }
         for model in &schema.models {
             schemas.insert(model.name.clone(), Self::model_schema(schema, model));
+            schemas.insert(Self::create_schema_name(model), Self::create_schema(schema, model));
         }
 
         json!({
@@ -55,6 +56,7 @@ impl OpenApiGenerator {
     fn collection_path(model: &Model) -> Value {
         let name = &model.name;
         let model_ref = Self::model_ref(name);
+        let create_ref = Self::model_ref(&Self::create_schema_name(model));
         json!({
             "get": {
                 "summary": format!("List all {}", name),
@@ -76,7 +78,7 @@ impl OpenApiGenerator {
                 "tags": [name],
                 "requestBody": {
                     "required": true,
-                    "content": { "application/json": { "schema": model_ref } }
+                    "content": { "application/json": { "schema": create_ref } }
                 },
                 "responses": {
                     "201": {
@@ -159,6 +161,28 @@ impl OpenApiGenerator {
 
     fn model_schema(schema: &Schema, model: &Model) -> Value {
         Self::object_schema(schema, &model.name, &model.fields)
+    }
+
+    fn create_schema_name(model: &Model) -> String {
+        format!("{}Create", model.name)
+    }
+
+    fn create_schema(schema: &Schema, model: &Model) -> Value {
+        let creatable: Vec<forgedb_parser::Field> = RustGenerator::creatable_fields(model)
+            .into_iter()
+            .cloned()
+            .collect();
+        let mut obj = Self::object_schema(schema, &model.name, &creatable);
+        if let Some(map) = obj.as_object_mut() {
+            map.insert(
+                "description".to_string(),
+                Value::String(format!(
+                    "{} create body: the model without the fields the server fills in",
+                    model.name
+                )),
+            );
+        }
+        obj
     }
 
     fn struct_schema(schema: &Schema, st: &Struct) -> Value {

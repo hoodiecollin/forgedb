@@ -183,8 +183,11 @@ a per-field exact-match `filter`, mapped onto the REST query parameters (see
 
 ## Create inputs
 
-Each model gets a create-input type that omits the server-assigned `id`; `create<Model>`
-takes it and returns the new id (the REST create responds `{ id }`, not the full record):
+Each model gets a create-input type that leaves out the fields the server fills in: every
+`+uuid`, `+timestamp`, and `+u32`/`+u64` field, whatever it is named. A field you assign
+yourself, such as an `id: string(4!)`, stays in it. `create<Model>` takes it and returns the
+new id (the REST create responds `{ id }`, not the full record). For a `Post` whose only `+`
+field is `id`:
 
 <Eco lang="node">
 
@@ -196,20 +199,20 @@ type PostCreate = Omit<Post, "id">;
 
 <Eco lang="python">
 
-`PostCreate` — a `@dataclass` mirroring `Post` without `id`.
+`PostCreate` — a `@dataclass` mirroring `Post` without its `+` fields.
 
 </Eco>
 
 <Eco lang="rust">
 
-`PostCreate` — a `serde` struct mirroring `Post` without `id`; it derives `Default`, so
+`PostCreate` — a `serde` struct mirroring `Post` without its `+` fields; it derives `Default`, so
 `..Default::default()` fills any field you omit.
 
 </Eco>
 
 <Eco lang="go">
 
-`PostCreate` — a struct mirroring `Post` without `id`.
+`PostCreate` — a struct mirroring `Post` without its `+` fields.
 
 </Eco>
 
