@@ -137,6 +137,36 @@ fn rejects_expired_token() {
     assert_eq!(err.status_code(), 401, "got {err:?}");
 }
 
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+// REGRESSION(#567): a token whose nbf lies in the future was accepted.
+#[test]
+fn rejects_token_not_yet_valid() {
+    let auth = authenticator_for("acme");
+    let mut claims = valid_claims("acme");
+    claims["nbf"] = json!(now_secs() + 3600);
+    let token = sign(claims);
+    let err = auth
+        .authenticate(&token)
+        .expect_err("a token whose nbf is an hour ahead must be rejected");
+    assert!(matches!(err, AuthError::Invalid(_)), "got {err:?}");
+}
+
+#[test]
+fn accepts_nbf_within_leeway() {
+    let auth = authenticator_for("acme");
+    let mut claims = valid_claims("acme");
+    claims["nbf"] = json!(now_secs() + 30);
+    let token = sign(claims);
+    auth.authenticate(&token)
+        .expect("an nbf 30s ahead is inside the 60s leeway and must be accepted");
+}
+
 #[test]
 fn rejects_algorithm_off_the_allowlist() {
     let cfg = AuthConfig {
