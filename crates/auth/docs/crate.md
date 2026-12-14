@@ -18,8 +18,8 @@ string, [`Authenticator::authenticate`]:
    [`AuthConfig::algorithms`];
 2. selects a public key by the header's `kid` from a [`KeySource`] (static PEM
    keys, a parsed JWK Set, or a JWKS URL kept fresh in the background);
-3. verifies the signature and validates `exp` (with
-   [`AuthConfig::leeway_secs`] of skew), `iss` and `aud` where configured, and
+3. verifies the signature and validates `exp` and, when present, `nbf` (both
+   with [`AuthConfig::leeway_secs`] of skew), `iss` and `aud` where configured, and
    the presence of every [`AuthConfig::required_claims`] entry;
 4. reads [`AuthConfig::tenant_claim`] and compares it with the process tenant
    by string equality; a mismatch is [`AuthError::TenantMismatch`], the only
@@ -29,7 +29,7 @@ string, [`Authenticator::authenticate`]:
 
 Verification is asymmetric: [`parse_algorithm`] refuses `HS*` names, and a
 [`StaticKey`] configured with an `HS*` algorithm fails every verification.
-`nbf` and `iat` are not checked.
+`iat` is not checked.
 
 ## Features
 

@@ -310,6 +310,7 @@ impl Authenticator {
         let mut validation = Validation::new(header.alg);
         validation.algorithms = self.config.algorithms.clone();
         validation.leeway = self.config.leeway_secs;
+        validation.validate_nbf = true;
         validation.set_required_spec_claims(&["exp"]);
         if let Some(iss) = &self.config.issuer {
             validation.set_issuer(&[iss]);
