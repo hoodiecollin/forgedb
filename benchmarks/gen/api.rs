@@ -43,12 +43,22 @@ struct __ListEnvelope<'a, T: serde::Serialize> {
             description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"
         ),
     ),
-    responses((status = 200, description = "List all User", body = Vec<User>))
+    responses(
+        (status = 200, description = "List all User", body = Vec<User>),
+        (
+            status = 400,
+            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+        )
+    )
 )]
 async fn list_user(
     Query(params): Query<HashMap<String, String>>,
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> Response {
+    if let Some(__refusal) = __user_list_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
     qp.pagination.limit = params
         .get("limit")
@@ -348,6 +358,53 @@ fn user_apply_sort(
         rows.reverse();
     }
 }
+fn __user_list_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "limit",
+        "offset",
+        "sort",
+        "order",
+        "as_of",
+        "id",
+        "name",
+        "email",
+        "created_at",
+    ];
+    const __SORTABLE: &[&str] = &["id", "name", "email", "created_at"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if !__unknown.is_empty() {
+        __unknown.sort_unstable();
+        return Some(
+            format!(
+                "unknown query parameter `{}`; accepted parameters: {}", __unknown
+                .join("`, `"), __ACCEPTED.join(", ")
+            ),
+        );
+    }
+    if let Some(__sort) = params.get("sort") {
+        if __sort.contains(',') {
+            return Some(
+                format!(
+                    "sort takes one field, got `{}`; sortable fields: {}", __sort,
+                    __SORTABLE.join(", ")
+                ),
+            );
+        }
+        if !__SORTABLE.contains(&__sort.as_str()) {
+            return Some(
+                format!(
+                    "unknown sort field `{}`; sortable fields: {}", __sort, __SORTABLE
+                    .join(", ")
+                ),
+            );
+        }
+    }
+    None
+}
 fn __user_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("id") {
         return false;
@@ -398,7 +455,11 @@ fn __user_scan_matches(
         }
     }
     if let Some(want) = params.get("created_at") {
-        let __ok = match want.parse::<forgedb_types::Timestamp>().ok() {
+        let __ok = match want
+            .parse::<forgedb_types::Timestamp>()
+            .ok()
+            .map(|__ts| __ts.floor_to_micros(1000i64))
+        {
             Some(__w) => record.created_at == __w,
             None => false,
         };
@@ -445,12 +506,22 @@ fn __user_scan_sort(
             description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"
         ),
     ),
-    responses((status = 200, description = "List all Post", body = Vec<Post>))
+    responses(
+        (status = 200, description = "List all Post", body = Vec<Post>),
+        (
+            status = 400,
+            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+        )
+    )
 )]
 async fn list_post(
     Query(params): Query<HashMap<String, String>>,
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> Response {
+    if let Some(__refusal) = __post_list_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
     qp.pagination.limit = params
         .get("limit")
@@ -840,6 +911,55 @@ fn post_apply_sort(
         rows.reverse();
     }
 }
+fn __post_list_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "limit",
+        "offset",
+        "sort",
+        "order",
+        "as_of",
+        "projection",
+        "id",
+        "title",
+        "views",
+        "published",
+        "created_at",
+    ];
+    const __SORTABLE: &[&str] = &["id", "title", "views", "published", "created_at"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if !__unknown.is_empty() {
+        __unknown.sort_unstable();
+        return Some(
+            format!(
+                "unknown query parameter `{}`; accepted parameters: {}", __unknown
+                .join("`, `"), __ACCEPTED.join(", ")
+            ),
+        );
+    }
+    if let Some(__sort) = params.get("sort") {
+        if __sort.contains(',') {
+            return Some(
+                format!(
+                    "sort takes one field, got `{}`; sortable fields: {}", __sort,
+                    __SORTABLE.join(", ")
+                ),
+            );
+        }
+        if !__SORTABLE.contains(&__sort.as_str()) {
+            return Some(
+                format!(
+                    "unknown sort field `{}`; sortable fields: {}", __sort, __SORTABLE
+                    .join(", ")
+                ),
+            );
+        }
+    }
+    None
+}
 fn __post_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("id") {
         return false;
@@ -902,7 +1022,11 @@ fn __post_scan_matches(
         }
     }
     if let Some(want) = params.get("created_at") {
-        let __ok = match want.parse::<forgedb_types::Timestamp>().ok() {
+        let __ok = match want
+            .parse::<forgedb_types::Timestamp>()
+            .ok()
+            .map(|__ts| __ts.floor_to_micros(1000i64))
+        {
             Some(__w) => record.created_at == __w,
             None => false,
         };
@@ -950,12 +1074,22 @@ fn __post_scan_sort(
             description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"
         ),
     ),
-    responses((status = 200, description = "List all Tag", body = Vec<Tag>))
+    responses(
+        (status = 200, description = "List all Tag", body = Vec<Tag>),
+        (
+            status = 400,
+            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+        )
+    )
 )]
 async fn list_tag(
     Query(params): Query<HashMap<String, String>>,
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> Response {
+    if let Some(__refusal) = __tag_list_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
     qp.pagination.limit = params
         .get("limit")
@@ -1253,6 +1387,51 @@ fn tag_apply_sort(
         rows.reverse();
     }
 }
+fn __tag_list_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "limit",
+        "offset",
+        "sort",
+        "order",
+        "as_of",
+        "id",
+        "name",
+    ];
+    const __SORTABLE: &[&str] = &["id", "name"];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if !__unknown.is_empty() {
+        __unknown.sort_unstable();
+        return Some(
+            format!(
+                "unknown query parameter `{}`; accepted parameters: {}", __unknown
+                .join("`, `"), __ACCEPTED.join(", ")
+            ),
+        );
+    }
+    if let Some(__sort) = params.get("sort") {
+        if __sort.contains(',') {
+            return Some(
+                format!(
+                    "sort takes one field, got `{}`; sortable fields: {}", __sort,
+                    __SORTABLE.join(", ")
+                ),
+            );
+        }
+        if !__SORTABLE.contains(&__sort.as_str()) {
+            return Some(
+                format!(
+                    "unknown sort field `{}`; sortable fields: {}", __sort, __SORTABLE
+                    .join(", ")
+                ),
+            );
+        }
+    }
+    None
+}
 fn __tag_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("id") {
         return false;
@@ -1324,12 +1503,22 @@ fn __tag_scan_sort(
             description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"
         ),
     ),
-    responses((status = 200, description = "List all Metric", body = Vec<Metric>))
+    responses(
+        (status = 200, description = "List all Metric", body = Vec<Metric>),
+        (
+            status = 400,
+            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+        )
+    )
 )]
 async fn list_metric(
     Query(params): Query<HashMap<String, String>>,
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> Response {
+    if let Some(__refusal) = __metric_list_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
     qp.pagination.limit = params
         .get("limit")
@@ -1758,6 +1947,95 @@ fn metric_apply_sort(
         rows.reverse();
     }
 }
+fn __metric_list_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "limit",
+        "offset",
+        "sort",
+        "order",
+        "as_of",
+        "projection",
+        "id",
+        "recorded_at",
+        "device_id",
+        "sample_seq",
+        "region",
+        "cpu_pct",
+        "mem_pct",
+        "disk_pct",
+        "net_rx_bytes",
+        "net_tx_bytes",
+        "req_count",
+        "err_count",
+        "p50_micros",
+        "p95_micros",
+        "p99_micros",
+        "queue_depth",
+        "open_conns",
+        "gc_pause_micros",
+        "uptime_secs",
+        "temp_celsius",
+        "throttled",
+        "healthy",
+    ];
+    const __SORTABLE: &[&str] = &[
+        "id",
+        "recorded_at",
+        "device_id",
+        "sample_seq",
+        "region",
+        "cpu_pct",
+        "mem_pct",
+        "disk_pct",
+        "net_rx_bytes",
+        "net_tx_bytes",
+        "req_count",
+        "err_count",
+        "p50_micros",
+        "p95_micros",
+        "p99_micros",
+        "queue_depth",
+        "open_conns",
+        "gc_pause_micros",
+        "uptime_secs",
+        "temp_celsius",
+        "throttled",
+        "healthy",
+    ];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if !__unknown.is_empty() {
+        __unknown.sort_unstable();
+        return Some(
+            format!(
+                "unknown query parameter `{}`; accepted parameters: {}", __unknown
+                .join("`, `"), __ACCEPTED.join(", ")
+            ),
+        );
+    }
+    if let Some(__sort) = params.get("sort") {
+        if __sort.contains(',') {
+            return Some(
+                format!(
+                    "sort takes one field, got `{}`; sortable fields: {}", __sort,
+                    __SORTABLE.join(", ")
+                ),
+            );
+        }
+        if !__SORTABLE.contains(&__sort.as_str()) {
+            return Some(
+                format!(
+                    "unknown sort field `{}`; sortable fields: {}", __sort, __SORTABLE
+                    .join(", ")
+                ),
+            );
+        }
+    }
+    None
+}
 fn __metric_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("id") {
         return false;
@@ -1844,7 +2122,11 @@ fn __metric_scan_matches(
         }
     }
     if let Some(want) = params.get("recorded_at") {
-        let __ok = match want.parse::<forgedb_types::Timestamp>().ok() {
+        let __ok = match want
+            .parse::<forgedb_types::Timestamp>()
+            .ok()
+            .map(|__ts| __ts.floor_to_micros(1000i64))
+        {
             Some(__w) => record.recorded_at == __w,
             None => false,
         };
@@ -2109,12 +2391,22 @@ fn __metric_scan_sort(
             description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"
         ),
     ),
-    responses((status = 200, description = "List all Doc", body = Vec<Doc>))
+    responses(
+        (status = 200, description = "List all Doc", body = Vec<Doc>),
+        (
+            status = 400,
+            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+        )
+    )
 )]
 async fn list_doc(
     Query(params): Query<HashMap<String, String>>,
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> Response {
+    if let Some(__refusal) = __doc_list_param_refusal(&params) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error" : __refusal })))
+            .into_response();
+    }
     let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
     qp.pagination.limit = params
         .get("limit")
@@ -2498,6 +2790,65 @@ fn doc_apply_sort(
         rows.reverse();
     }
 }
+fn __doc_list_param_refusal(params: &HashMap<String, String>) -> Option<String> {
+    const __ACCEPTED: &[&str] = &[
+        "limit",
+        "offset",
+        "sort",
+        "order",
+        "as_of",
+        "projection",
+        "id",
+        "seq",
+        "kind",
+        "body_a",
+        "body_b",
+        "body_c",
+        "body_d",
+    ];
+    const __SORTABLE: &[&str] = &[
+        "id",
+        "seq",
+        "kind",
+        "body_a",
+        "body_b",
+        "body_c",
+        "body_d",
+    ];
+    let mut __unknown: Vec<&str> = params
+        .keys()
+        .map(|__k| __k.as_str())
+        .filter(|__k| !__ACCEPTED.contains(__k))
+        .collect();
+    if !__unknown.is_empty() {
+        __unknown.sort_unstable();
+        return Some(
+            format!(
+                "unknown query parameter `{}`; accepted parameters: {}", __unknown
+                .join("`, `"), __ACCEPTED.join(", ")
+            ),
+        );
+    }
+    if let Some(__sort) = params.get("sort") {
+        if __sort.contains(',') {
+            return Some(
+                format!(
+                    "sort takes one field, got `{}`; sortable fields: {}", __sort,
+                    __SORTABLE.join(", ")
+                ),
+            );
+        }
+        if !__SORTABLE.contains(&__sort.as_str()) {
+            return Some(
+                format!(
+                    "unknown sort field `{}`; sortable fields: {}", __sort, __SORTABLE
+                    .join(", ")
+                ),
+            );
+        }
+    }
+    None
+}
 fn __doc_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("id") {
         return false;
@@ -2647,7 +2998,11 @@ fn user_event_matches(record: &super::User, params: &HashMap<String, String>) ->
         }
     }
     if let Some(want) = params.get("created_at") {
-        let __ok = match want.parse::<forgedb_types::Timestamp>().ok() {
+        let __ok = match want
+            .parse::<forgedb_types::Timestamp>()
+            .ok()
+            .map(|__ts| __ts.floor_to_micros(1000i64))
+        {
             Some(__w) => record.created_at == __w,
             None => false,
         };
@@ -2772,7 +3127,11 @@ fn post_event_matches(record: &super::Post, params: &HashMap<String, String>) ->
         }
     }
     if let Some(want) = params.get("created_at") {
-        let __ok = match want.parse::<forgedb_types::Timestamp>().ok() {
+        let __ok = match want
+            .parse::<forgedb_types::Timestamp>()
+            .ok()
+            .map(|__ts| __ts.floor_to_micros(1000i64))
+        {
             Some(__w) => record.created_at == __w,
             None => false,
         };
@@ -2967,7 +3326,11 @@ fn metric_event_matches(
         }
     }
     if let Some(want) = params.get("recorded_at") {
-        let __ok = match want.parse::<forgedb_types::Timestamp>().ok() {
+        let __ok = match want
+            .parse::<forgedb_types::Timestamp>()
+            .ok()
+            .map(|__ts| __ts.floor_to_micros(1000i64))
+        {
             Some(__w) => record.recorded_at == __w,
             None => false,
         };
@@ -3978,58 +4341,6 @@ async fn handle_doc_live_query(
         }
     }
 }
-async fn __replicate(
-    Query(params): Query<HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-    axum::Extension(allowed): axum::Extension<AllowedOrigins>,
-    ws: WebSocketUpgrade,
-    State(db): State<Arc<RwLock<super::Database>>>,
-) -> Response {
-    if !allowed.permits(__origin_of(&headers)) {
-        return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
-    }
-    ws.on_upgrade(move |socket| __handle_replicate(socket, db, params))
-}
-async fn __handle_replicate(
-    mut socket: WebSocket,
-    db: Arc<RwLock<super::Database>>,
-    params: HashMap<String, String>,
-) {
-    let after: u64 = params.get("after").and_then(|s| s.parse().ok()).unwrap_or(0);
-    let broker = { db.read().await.broker.clone() };
-    let Some(broker) = broker else {
-        let _ = socket.send(Message::Close(None)).await;
-        return;
-    };
-    let catch = match broker.lock() {
-        Ok(b) => b.catch_up_from(after, usize::MAX),
-        Err(_) => return,
-    };
-    let Ok(mut catch) = catch else { return };
-    for ev in &catch.replayed {
-        if socket.send(Message::Binary(ev.to_wire().into())).await.is_err() {
-            return;
-        }
-    }
-    let boundary = catch.boundary;
-    loop {
-        match catch.receiver.recv().await {
-            Ok(ev) => {
-                if ev.offset <= boundary {
-                    continue;
-                }
-                if socket.send(Message::Binary(ev.to_wire().into())).await.is_err() {
-                    break;
-                }
-            }
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                let _ = socket.send(Message::Close(None)).await;
-                break;
-            }
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-        }
-    }
-}
 async fn __health() -> (StatusCode, Json<serde_json::Value>) {
     (StatusCode::OK, Json(json!({ "status" : "ok" })))
 }
@@ -4158,7 +4469,6 @@ fn __data_routes() -> Router<Arc<RwLock<super::Database>>> {
         )
         .route(concat!("/subscribe/", "doc"), get(subscribe_doc))
         .route(concat!("/live-query/", "doc"), get(subscribe_live_doc))
-        .route("/replicate", get(__replicate))
 }
 fn __ops_routes() -> Router<Arc<RwLock<super::Database>>> {
     Router::new()

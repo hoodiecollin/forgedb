@@ -139,7 +139,7 @@ jobs:
           echo "APP=$WORK/app" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_DIR=$WORK/shared-target" >> "$GITHUB_ENV"
 
-      - name: 0/6 generate all — emit every cache package
+      - name: 0/5 generate all — emit every cache package
         shell: bash
         env:
           FORGEDB: ${{ github.workspace }}/target/release/forgedb
@@ -195,22 +195,6 @@ jobs:
           echo "CACHE_APP=$CONTAINER" >> "$GITHUB_ENV"
           cat "$ROOT/Cargo.toml"
 
-      - name: Install the wasm target (resolved from the cache workspace)
-        shell: bash
-        run: |
-          set -euxo pipefail
-          # Run from the CACHE, not from the checkout and not from $APP: that is
-          # where cargo runs, so that is where rustup must resolve the same
-          # toolchain. `rustup target add` inside the checkout installs wasm32 std
-          # for the 1.96 pin only, and the build then fails with "can't find crate
-          # for `core`" while the add step reports success.
-          #
-          # The toolchain split is not a defect to paper over: an installed user
-          # has their own toolchain, not our pin, so building the generated
-          # packages with the runner default is the more faithful reclose.
-          cd "$CACHE_ROOT"
-          rustup target add wasm32-unknown-unknown
-
       - name: Resolve gate — every pin must exist on crates.io
         shell: bash
         run: |
@@ -219,8 +203,7 @@ jobs:
           # The MISSING-VERSION half of the publish gap, caught in about a second
           # and before anything compiles. `cargo generate-lockfile` exits 101 on an
           # unpublished version with the candidate list in the message — a far
-          # better diagnostic than a compile failure twenty minutes in — and it
-          # resolves `forgedb-storage-web` with no wasm build at all.
+          # better diagnostic than a compile failure twenty minutes in.
           #
           # It does NOT replace the compiles below: the STALE-SOURCE half (the
           # version exists, but the published source predates the API the
@@ -251,15 +234,14 @@ jobs:
           lock = open(sys.argv[1]).read()
           REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 
-          # The eleven the generated packages pull in today: `core` pins storage,
-          # types, changefeed, wal, compaction, txn and (under cfg(not(wasm32)))
-          # coordinator; storage is a facade over storage-native + storage-web;
-          # `server` adds auth and query-params. Named rather than counted, so a
-          # missing one says WHICH.
+          # The ten the generated packages pull in today: `core` pins storage,
+          # types, changefeed, wal, compaction, txn and coordinator; storage is a
+          # facade over storage-native; `server` adds auth and query-params. Named
+          # rather than counted, so a missing one says WHICH.
           REQUIRED = {
               "forgedb-auth", "forgedb-changefeed", "forgedb-compaction",
               "forgedb-coordinator", "forgedb-query-params", "forgedb-storage",
-              "forgedb-storage-native", "forgedb-storage-web", "forgedb-txn",
+              "forgedb-storage-native", "forgedb-txn",
               "forgedb-types", "forgedb-wal",
           }
 
@@ -297,7 +279,7 @@ jobs:
           sys.exit(1 if fail else 0)
           PY
 
-      - name: 1/6 core + server — the two packages that pin substrate
+      - name: 1/5 core + server — the two packages that pin substrate
         shell: bash
         env:
           FORGEDB: ${{ github.workspace }}/target/release/forgedb
@@ -316,7 +298,7 @@ jobs:
 
           "$FORGEDB" build
 
-      - name: 2/6 ffi — generate ffi, then forgedb build
+      - name: 2/5 ffi — generate ffi, then forgedb build
         shell: bash
         env:
           FORGEDB: ${{ github.workspace }}/target/release/forgedb
@@ -364,7 +346,7 @@ jobs:
           cc -I generated/ffi csmoke.c generated/ffi/libforgedb.a $LINK_FLAGS -o csmoke
           ./csmoke
 
-      - name: 3/6 napi — generate node --runtime, then forgedb build
+      - name: 3/5 napi — generate node --runtime, then forgedb build
         shell: bash
         env:
           FORGEDB: ${{ github.workspace }}/target/release/forgedb
@@ -395,7 +377,7 @@ jobs:
           NODESMOKE
           node nodesmoke.js
 
-      - name: 4/6 pyo3 — generate python --runtime, then forgedb build
+      - name: 4/5 pyo3 — generate python --runtime, then forgedb build
         shell: bash
         env:
           FORGEDB: ${{ github.workspace }}/target/release/forgedb
@@ -432,25 +414,7 @@ jobs:
           PYSMOKE
           python3 pysmoke.py
 
-      - name: 5/6 browser read-replica — generate browser --replica (wasm32)
-        shell: bash
-        env:
-          FORGEDB: ${{ github.workspace }}/target/release/forgedb
-        run: |
-          set -euxo pipefail
-          cd "$APP"
-          "$FORGEDB" generate browser --replica --force
-          cat "$CACHE_APP/wasm/Cargo.toml"
-          ! grep -q '^forgedb-' "$CACHE_APP/wasm/Cargo.toml"
-          # The only arm that resolves the storage facade's wasm side
-          # (forgedb-storage -> forgedb-storage-web). A gap there is invisible to
-          # every native arm above. `forgedb build` runs it as its own cargo
-          # invocation with --target wasm32-unknown-unknown.
-          "$FORGEDB" build
-          # And it really produced a wasm object, rather than skipping the arm.
-          test -n "$(find "$CARGO_TARGET_DIR/wasm32-unknown-unknown" -name '*.wasm' | head -1)"
-
-      - name: 6/6 transform — migrate build over a real lineage
+      - name: 5/5 transform — migrate build over a real lineage
         shell: bash
         env:
           FORGEDB: ${{ github.workspace }}/target/release/forgedb
@@ -834,8 +798,7 @@ jobs:
 
           # Named rather than counted, so a missing one says WHICH. `server` is not
           # emitted in-tree by design (class D is `core` only), so auth and
-          # query-params are not expected here; the storage facade's wasm side is
-          # pulled in by the manifest's own target table.
+          # query-params are not expected here.
           REQUIRED = {
               "forgedb-changefeed", "forgedb-compaction", "forgedb-coordinator",
               "forgedb-storage", "forgedb-storage-native", "forgedb-txn",
