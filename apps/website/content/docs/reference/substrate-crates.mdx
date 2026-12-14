@@ -17,8 +17,8 @@ schema-aware; the substrate crates are not. That line is the generator-identity 
 
 1. **Schema-agnostic substrate** — real programmatic APIs that interpret no schema. The
    generated code links them directly. Everything in the table below.
-2. **Access / transport glue** — layers over the *already-generated* surface (e.g. the
-   wasm read-replica transport, language bindings). These are generated per-schema or thin
+2. **Access / transport glue** — layers over the *already-generated* surface (e.g.
+   language bindings, a subscription socket). These are generated per-schema or thin
    transport shims, not standalone published substrate.
 
 A generic, schema-reading engine is neither, and is explicitly never shipped.
@@ -30,11 +30,10 @@ normalized. Treat the crate manifests and crates.io as the authoritative version
 
 | Crate | Role |
 |---|---|
-| `forgedb-types` | Core type system (uuid, timestamp, primitives). Carries a `cfg(wasm32)` uuid/getrandom feature for the browser build. |
-| `forgedb-storage` | Columnar storage **facade** — a thin `cfg` re-export selecting a backend by target. Generated code uses only this crate. |
-| `forgedb-storage-native` | Native positional-file columnar backend (host targets), selected by the facade off wasm. |
-| `forgedb-storage-web` | In-memory-arena columnar backend for the browser read-replica (wasm32); async only at the IndexedDB/OPFS hydrate/commit boundary. Byte-identical positional semantics to native. |
-| `forgedb-wal` | Write-ahead log. Generated code links the **opaque `Raw`** record path (bytes + CRC framing + fsync policy + torn-tail recovery). File impl on host, in-memory on wasm32. |
+| `forgedb-types` | Core type system (uuid, timestamp, primitives). |
+| `forgedb-storage` | Columnar storage **facade** — a thin re-export of `forgedb-storage-native`. Generated code uses only this crate. |
+| `forgedb-storage-native` | Native positional-file columnar backend, re-exported by the facade. |
+| `forgedb-wal` | Write-ahead log. Generated code links the **opaque `Raw`** record path (bytes + CRC framing + fsync policy + torn-tail recovery). |
 | `forgedb-changefeed` | Field-blind change-feed broadcast **plus** the durable replication broker (`durable` module: CRC-framed append-only log at a monotonic global offset; resumable subscription). |
 | `forgedb-auth` | Verify-only JWT + tenant cross-check axum extractor/middleware. Injects an opaque `Principal`; knows no model or row. |
 | `forgedb-query-params` | REST query-string parser (URL → generic `Filter`/`Sort`/`Pagination`, limit clamped). All field-aware filtering/sorting is generated per-model; this parses only the string. |
@@ -50,10 +49,10 @@ no runnable examples.
 
 ## Dependency shape
 
-The storage facade never links both backends at once. `cfg(not(target_arch = "wasm32"))`
-pulls `storage-native`, `cfg(target_arch = "wasm32")` pulls `storage-web`, so their
-identical public types never collide. Generated `database.rs` uses the facade verbatim and
-stays byte-identical across native and wasm targets.
+Generated `database.rs` names only the `forgedb-storage` facade, which re-exports
+`forgedb-storage-native`. Released scaffolds import `forgedb_storage` by that name, so the
+facade stays even though it has one backend. ForgeDB builds for host targets only; the
+`wasm32` backend `forgedb-storage-web` was removed in 0.6.0.
 
 The **on-disk column layout is part of the substrate ABI**: a change a prior binary cannot
 read is a breaking (major) bump. See [versioning & stability](/docs/reference/semver/).

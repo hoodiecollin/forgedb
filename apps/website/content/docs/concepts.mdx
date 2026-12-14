@@ -23,7 +23,7 @@ Rejected outright: a generic ORM or query builder that interprets an arbitrary s
 
 ## The generation pipeline
 
-One `.forge` file drives every output. The CLI parses it to an AST, validates it (types, relations, directives), then runs a set of generators — one per artifact: the Rust database code, the TypeScript SDK client, the axum REST API, an OpenAPI 3.1 document, an optional browser read-replica, and an offline data-migration binary. It generates no UI or component code — a stubs folder just marks where your hand-written code goes.
+One `.forge` file drives every output. The CLI parses it to an AST, validates it (types, relations, directives), then runs a set of generators — one per artifact: the Rust database code, the TypeScript SDK client, the axum REST API, an OpenAPI 3.1 document, and an offline data-migration binary. It generates no UI or component code — a stubs folder just marks where your hand-written code goes.
 
 The generated Rust is snapshot-tested, but **a passing snapshot does not prove the code compiles** — the snapshots only compare strings. So codegen changes are also verified by generating for a real multi-model schema and compiling the result. That check has caught real bugs.
 
@@ -35,7 +35,7 @@ ForgeDB does publish libraries with real APIs. They come in two kinds, both on t
 
 **Substrate** is the crates the generated code links — storage, types, the WAL, the change feed, auth, query-string parsing, compaction. Real APIs, none of which read your schema. The query-string parser, for one, turns a URL into a generic filter/sort/pagination; every field-aware step is generated per model.
 
-**Transport glue** is the layers that carry the already-generated API to another language or channel — language bindings, a browser host, a subscription socket. They expose the generated surface; they don't regenerate it.
+**Transport glue** is the layers that carry the already-generated API to another language or channel — language bindings and a subscription socket. They expose the generated surface; they don't regenerate it.
 
 ## Storage model
 
@@ -45,7 +45,7 @@ Because nothing is mutated in place, a lot falls out cheaply: a **snapshot is ju
 
 ## The request path
 
-The REST server is generated as well: `api.rs` builds its own axum router, and there is no generic HTTP server shipped. A request hits either the operational routes (health, readiness, metrics, snapshot) or, past an optional tenant guard, the data routes — CRUD, list with filter/sort/paginate, and WebSocket subscribe, live-query, and replicate. When auth is configured, it verifies the JWT and cross-checks the tenant. Every field-aware step past that point is generated per model; the substrate on the path reads no schema.
+The REST server is generated as well: `api.rs` builds its own axum router, and there is no generic HTTP server shipped. A request hits either the operational routes (health, readiness, metrics, snapshot) or, past an optional tenant guard, the data routes — CRUD, list with filter/sort/paginate, and WebSocket subscribe and live-query. When auth is configured, it verifies the JWT and cross-checks the tenant. Every field-aware step past that point is generated per model; the substrate on the path reads no schema.
 
 ## Design decisions and their trade-offs
 
