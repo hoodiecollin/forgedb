@@ -51,7 +51,7 @@ struct __ListEnvelope<'a, T: serde::Serialize> {
         (status = 200, description = "List all User", body = Vec<User>),
         (
             status = 400,
-            description = "Unknown query parameter, unknown sort field, or non-numeric as_of"
+            description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
         )
     )
 )]
@@ -401,6 +401,11 @@ fn __user_list_param_refusal(params: &HashMap<String, String>) -> Option<String>
                     .join(", ")
                 ),
             );
+        }
+    }
+    if let Some(__order) = params.get("order") {
+        if forgedb_query_params::SortOrder::from_str(__order).is_none() {
+            return Some(format!("unknown order `{}`; expected asc or desc", __order));
         }
     }
     None

@@ -349,7 +349,7 @@ impl ApiGenerator {
                 ),
                 responses(
                     (status = 200, description = #list_summary, body = Vec<#model_name>),
-                    (status = 400, description = "Unknown query parameter, unknown sort field, or non-numeric as_of")
+                    (status = 400, description = "Unknown query parameter, unknown sort field or order, or non-numeric as_of")
                 )
             )]
             async fn #list_fn(
@@ -588,6 +588,20 @@ impl ApiGenerator {
                 accepted.push(name);
             }
         }
+        let order_check = if sortable.contains(&"order") {
+            quote! {}
+        } else {
+            quote! {
+                if let Some(__order) = params.get("order") {
+                    if forgedb_query_params::SortOrder::from_str(__order).is_none() {
+                        return Some(format!(
+                            "unknown order `{}`; expected asc or desc",
+                            __order
+                        ));
+                    }
+                }
+            }
+        };
         let sort_is_a_field = sortable.contains(&"sort");
         let sort_check = if sort_is_a_field {
             quote! {}
@@ -629,6 +643,7 @@ impl ApiGenerator {
                     ));
                 }
                 #sort_check
+                #order_check
                 None
             }
         }
