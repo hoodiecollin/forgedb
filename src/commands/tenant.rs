@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::{CliError, Result};
 
@@ -60,10 +60,10 @@ pub fn create(opts: CreateOptions) -> Result<()> {
     Ok(())
 }
 
-pub fn list(opts: ListOptions) -> Result<()> {
+pub fn names(root: &Path) -> Result<Vec<String>> {
     let mut tenants: Vec<String> = Vec::new();
-    if opts.root.exists() {
-        for entry in std::fs::read_dir(&opts.root)? {
+    if root.exists() {
+        for entry in std::fs::read_dir(root)? {
             let entry = entry?;
             if entry.file_type()?.is_dir()
                 && let Some(name) = entry.file_name().to_str()
@@ -73,12 +73,32 @@ pub fn list(opts: ListOptions) -> Result<()> {
         }
     }
     tenants.sort();
+    Ok(tenants)
+}
+
+pub fn dir(root: &Path, name: &str) -> Result<PathBuf> {
+    validate_name(name)?;
+    Ok(root.join(name))
+}
+
+pub fn existing_dir(root: &Path, name: &str) -> Result<PathBuf> {
+    let dir = dir(root, name)?;
+    if dir.is_dir() {
+        Ok(dir)
+    } else {
+        Err(CliError::Other(format!(
+            "tenant '{name}' does not exist at {}; `forgedb tenant list` shows the tenants under {}",
+            dir.display(),
+            root.display()
+        )))
+    }
+}
+
+pub fn list(opts: ListOptions) -> Result<()> {
+    let tenants = names(&opts.root)?;
 
     if opts.json {
-        let items: Vec<String> = tenants
-            .iter()
-            .map(|t| format!("{:?}", t))
-            .collect();
+        let items: Vec<String> = tenants.iter().map(|t| format!("{:?}", t)).collect();
         println!("[{}]", items.join(","));
     } else if tenants.is_empty() {
         println!("No tenants under {}", opts.root.display());

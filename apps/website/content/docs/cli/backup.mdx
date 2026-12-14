@@ -8,6 +8,15 @@ snapshot, or an incremental byte-tail delta with `--incremental`. `restore` mate
 archive, or a base + incremental chain, atomically. `list` inspects an archive without
 restoring it.
 
+<Callout type="note" title="Choosing the database: a path, one tenant, or every tenant">
+`create` reads `./data` unless you pass one of `--data-dir <DIR>`, `--tenant <NAME>` or
+`--all-tenants`, which are mutually exclusive. `--tenant acme` resolves to
+`<root>/acme`, where the root is `[tenant].root` in `forgedb.toml` or `./data`, the same
+root [`forgedb tenant`](/docs/cli/tenant/) manages. `restore` takes `--tenant` in place of
+`--output`. A named tenant that does not exist is an error for `create`; `restore` creates
+it.
+</Callout>
+
 ## Subcommands
 
 | Command | Purpose |
@@ -19,27 +28,41 @@ restoring it.
 ### create
 
 ```bash
-forgedb backup create [--data-dir <DIR>] [--output <FILE>] [--incremental --base <ARCHIVE>]
+forgedb backup create [--data-dir <DIR> | --tenant <NAME> | --all-tenants]
+                      [--output <PATH>] [--incremental --base <PATH>]
 ```
 
 | Flag | Type / default | Meaning |
 |---|---|---|
 | `-d`, `--data-dir <DIR>` | string (`data`) | Data directory to snapshot. |
-| `-o`, `--output <FILE>` | string (`backup.forgebk`) | Output archive path. |
+| `--tenant <NAME>` | string | Snapshot `<root>/<NAME>`. The tenant must exist. |
+| `--all-tenants` | bool (false) | Snapshot every tenant under the root, one archive each. |
+| `-o`, `--output <PATH>` | string (`backup.forgebk`; `backups` with `--all-tenants`) | Output archive path. With `--all-tenants`, a directory that receives `<tenant>.forgebk` per tenant. |
 | `--incremental` | bool (false) | Produce an incremental delta instead of a full snapshot. Refused if compaction bumped the epoch since the base. |
-| `--base <ARCHIVE>` | string | The base archive to delta from. **Required** with `--incremental`; may itself be an earlier incremental in the chain. |
+| `--base <PATH>` | string | The base archive to delta from. **Required** with `--incremental`; may itself be an earlier incremental in the chain. With `--all-tenants`, the output directory of an earlier `--all-tenants` run. |
+
+With `--all-tenants`, each tenant's output starts with a `=== tenant <name> (<dir>) ===`
+line. A tenant that fails is reported on stderr and the rest still run; the command then
+exits 1 and names every tenant that failed. The output directory may not sit inside the
+tenant root, where it would be read as a tenant, and `--base` may not be the same directory
+as `--output`.
 
 ### restore
 
 ```bash
-forgedb backup restore <archive>... [--output <DIR>] [--overwrite]
+forgedb backup restore <archive>... [--output <DIR> | --tenant <NAME>] [--overwrite]
 ```
 
 | Flag | Type / default | Meaning |
 |---|---|---|
 | `<archive>...` | strings (required, 1+) | One full archive, or a base followed by its incrementals in order. |
 | `-o`, `--output <DIR>` | string (`data`) | Destination data directory. |
+| `--tenant <NAME>` | string | Restore into `<root>/<NAME>`. |
 | `--overwrite` | bool (false) | Replace an existing non-empty destination. |
+
+`restore` refuses `--all-tenants`: an archive chain holds one database, so it has one
+destination. To restore a whole `--all-tenants` backup, run `restore --tenant <name>` once
+per archive.
 
 ### list
 
@@ -77,6 +100,20 @@ Restore a base + incremental chain into a fresh directory:
 
 ```bash
 forgedb backup restore ./snap.forgebk ./snap-2.forgebk --output ./restored
+```
+
+Back up every tenant under `[tenant].root` into `./nightly/<tenant>.forgebk`, then take
+incrementals on top of that run:
+
+```bash
+forgedb backup create --all-tenants --output ./nightly
+forgedb backup create --all-tenants --incremental --base ./nightly --output ./nightly-delta
+```
+
+Restore one tenant's archive into a new tenant:
+
+```bash
+forgedb backup restore ./nightly/acme.forgebk --tenant acme-restored
 ```
 
 Inspect an archive:
