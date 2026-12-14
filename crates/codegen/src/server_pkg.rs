@@ -32,7 +32,7 @@ forgedb_core = {{ package = "{core_package}", path = "../core" }}
 # Substrate the API layer links directly. NOT the storage/wal/txn set — those
 # reach this crate through `core`, which is what makes their types UNIFY rather
 # than merely happen to resolve to the same version.
-forgedb-auth = {{ version = "0.2", features = ["jwks-http"] }}
+forgedb-auth = {{ version = "0.3", features = ["jwks-http"] }}
 forgedb-query-params = "0.1"
 forgedb-changefeed = "0.2"
 

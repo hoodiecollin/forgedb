@@ -72,6 +72,8 @@ pub struct AuthConfig {
     pub enabled: bool,
     pub issuer: Option<String>,
     pub audience: Option<String>,
+    pub allow_missing_issuer: Option<bool>,
+    pub allow_missing_audience: Option<bool>,
     pub tenant_claim: Option<String>,
     pub jwks_url: Option<String>,
     pub jwks_refresh_secs: Option<u64>,
@@ -100,6 +102,12 @@ impl AuthConfig {
         }
         if let Some(aud) = &self.audience {
             out.push(("FORGEDB_JWT_AUDIENCE".to_string(), aud.clone()));
+        }
+        if let Some(allow) = self.allow_missing_issuer {
+            out.push(("FORGEDB_JWT_ALLOW_MISSING_ISSUER".to_string(), allow.to_string()));
+        }
+        if let Some(allow) = self.allow_missing_audience {
+            out.push(("FORGEDB_JWT_ALLOW_MISSING_AUDIENCE".to_string(), allow.to_string()));
         }
         if let Some(claim) = &self.tenant_claim {
             out.push(("FORGEDB_TENANT_CLAIM".to_string(), claim.clone()));
