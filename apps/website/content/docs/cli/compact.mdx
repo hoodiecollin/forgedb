@@ -7,6 +7,16 @@ Database maintenance and inspection. The read-only `stats` and `analyze` subcomm
 work over a data directory; the mutating `run` and `vacuum` subcommands are **deprecated
 and exit non-zero**.
 
+`stats` and `analyze` read `./data` unless you pass one of `--data-dir <DIR>`,
+`--tenant <NAME>` or `--all-tenants`, which are mutually exclusive. `--tenant acme` reads
+`<root>/acme`, where the root is `[tenant].root` in `forgedb.toml` or `./data`, the same
+root [`forgedb tenant`](/docs/cli/tenant/) manages. `--all-tenants` runs once per tenant
+under that root. In text output each tenant's report starts with a
+`=== tenant <name> (<dir>) ===` line; with `--json` the output is one array of
+`{"tenant", "dir", "result"}` objects, with `"error"` in place of `"result"` for a tenant
+that failed. A failed tenant does not stop the others, and the command exits 1 if any
+failed.
+
 <Callout type="warning" title="Offline compaction is removed">
 `compact run` and `compact vacuum` mutate nothing and exit non-zero (code 6). Their
 tombstone-based algorithm is unsafe against the generated mutation surface: it reclaims
@@ -27,24 +37,28 @@ your running app. That path is keep-set-based and never resurrects deletes.
 ### stats
 
 ```bash
-forgedb compact stats [--data-dir <DIR>] [--model <NAME>] [--json]
+forgedb compact stats [--data-dir <DIR> | --tenant <NAME> | --all-tenants] [--model <NAME>] [--json]
 ```
 
 | Flag | Type / default | Meaning |
 |---|---|---|
 | `-d`, `--data-dir <DIR>` | string (`data`) | Data directory to inspect. |
+| `--tenant <NAME>` | string | Inspect `<root>/<NAME>`. The tenant must exist. |
+| `--all-tenants` | bool (false) | Inspect every tenant under the root. |
 | `-m`, `--model <NAME>` | string | Show statistics for a single model only. |
 | `--json` | bool (false) | Emit JSON. |
 
 ### analyze
 
 ```bash
-forgedb compact analyze [--data-dir <DIR>] [--json]
+forgedb compact analyze [--data-dir <DIR> | --tenant <NAME> | --all-tenants] [--json]
 ```
 
 | Flag | Type / default | Meaning |
 |---|---|---|
 | `-d`, `--data-dir <DIR>` | string (`data`) | Data directory to analyze. |
+| `--tenant <NAME>` | string | Analyze `<root>/<NAME>`. The tenant must exist. |
+| `--all-tenants` | bool (false) | Analyze every tenant under the root. |
 | `--json` | bool (false) | Emit JSON. |
 
 ## Examples
@@ -59,6 +73,12 @@ Analyze a single data directory:
 
 ```bash
 forgedb compact analyze --data-dir ./data
+```
+
+Analyze every tenant under `[tenant].root`:
+
+```bash
+forgedb compact analyze --all-tenants
 ```
 
 The deprecated path exits non-zero:

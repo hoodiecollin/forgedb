@@ -22,7 +22,8 @@ root = "./data"
 | `root` | string | `"./data"` | Root directory under which each tenant's data dir lives. |
 
 `root` is what the `forgedb tenant {create,list,drop}` CLI manages and what generated
-processes open under. At runtime the server resolves its data dir from `FORGEDB_DATA` and
+processes open under. `forgedb compact stats|analyze` and `forgedb backup create|restore`
+resolve `--tenant <name>` to `<root>/<name>`, and `--all-tenants` to every tenant under it. At runtime the server resolves its data dir from `FORGEDB_DATA` and
 `FORGEDB_TENANT` (a Tier-C env override — see [deployment](/docs/reference/deployment/)).
 
 ## `[auth]`

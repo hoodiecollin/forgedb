@@ -24,6 +24,12 @@ forgedb backup list ./backups/base.forgebk --json
 Restore writes into a fresh directory and refuses a non-empty target unless you pass
 `--overwrite`.
 
+With [dir-per-tenant data](/docs/features/multi-tenancy/), `--tenant <name>` addresses
+`<[tenant].root>/<name>` in place of a path, and `create --all-tenants --output <dir>` writes
+one `<tenant>.forgebk` per tenant. A tenant that fails does not stop the others, and the
+command exits non-zero. Restore always targets one tenant. See
+[`forgedb backup`](/docs/cli/backup/).
+
 <Callout type="note" title="Restore reopens a durable directory">
 A restored directory is opened by your generated app exactly like any other data directory —
 recovery, the single-writer lock, and checkpointing all apply. See
