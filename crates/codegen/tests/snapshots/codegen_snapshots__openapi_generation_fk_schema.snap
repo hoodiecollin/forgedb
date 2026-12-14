@@ -1,6 +1,5 @@
 ---
 source: crates/codegen/tests/codegen_snapshots.rs
-assertion_line: 1652
 expression: result.code
 ---
 {
@@ -17,6 +16,11 @@ expression: result.code
         "required": [
           "id"
         ],
+        "type": "object"
+      },
+      "AuthorCreate": {
+        "description": "Author create body: the model without the fields the server fills in",
+        "properties": {},
         "type": "object"
       },
       "Post": {
@@ -45,6 +49,32 @@ expression: result.code
         },
         "required": [
           "id",
+          "title",
+          "author_id"
+        ],
+        "type": "object"
+      },
+      "PostCreate": {
+        "description": "Post create body: the model without the fields the server fills in",
+        "properties": {
+          "author_id": {
+            "description": "Foreign key → Author",
+            "format": "uuid",
+            "type": "string"
+          },
+          "editor_id": {
+            "description": "Foreign key → Author",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
           "title",
           "author_id"
         ],
@@ -93,7 +123,7 @@ expression: result.code
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Author"
+                "$ref": "#/components/schemas/AuthorCreate"
               }
             }
           },
@@ -258,7 +288,7 @@ expression: result.code
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Post"
+                "$ref": "#/components/schemas/PostCreate"
               }
             }
           },
