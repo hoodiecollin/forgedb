@@ -988,7 +988,6 @@ name = "forgedb-storage"
 version = "0.3.0"
 dependencies = [
  "forgedb-storage-native",
- "forgedb-storage-web",
 ]
 
 [[package]]
@@ -1002,19 +1001,6 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
-]
-
-[[package]]
-name = "forgedb-storage-web"
-version = "0.2.0"
-dependencies = [
- "forgedb-wal",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
