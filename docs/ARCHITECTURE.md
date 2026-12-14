@@ -622,7 +622,11 @@ Deriving the predicate from that same iteration is what makes it impossible for 
 about which names are filterable — and it is why the predicate is *positive* ("does any key name a
 filterable field of this model?") rather than a maintained list of reserved query keys. A model may
 legally declare a field named `limit`; for that model `?limit=3` genuinely is a filter, and an
-exclusion list would silently return unfiltered rows.
+exclusion list would silently return unfiltered rows. A key that names neither a filterable field
+nor a list parameter (`limit`, `offset`, `sort`, `order`, `as_of`, `projection`) never reaches the
+predicate: `__<model>_list_param_refusal`, generated from the same field set, answers it with a
+`400` first, so "no filterable key" means "no filter was asked for" and never "the filter was
+misspelled" (#508).
 
 **And once that question has an answer, the unfiltered request stops scanning the table at all.**
 `keep` and `sort` are opaque closures, so `__with_page` cannot tell that they are trivial: it has

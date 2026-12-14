@@ -370,14 +370,6 @@ async fn main() {
             2,
         ),
         (
-            "unknown sort field falls through to physical order",
-            "/api/post?sort=nosuchfield".to_string(),
-            vec![],
-            Some(("nosuchfield", false)),
-            None,
-            0,
-        ),
-        (
             "pushdown on the indexed enum, sorted",
             "/api/post?status=Published&sort=views".to_string(),
             vec![("status", "Published")],

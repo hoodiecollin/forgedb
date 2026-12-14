@@ -228,6 +228,7 @@ impl ApiGenerator {
         let delete_summary = format!("Delete {} by ID", model.name);
 
         let sort_fn = format_ident!("{}_apply_sort", Self::to_snake_case(&model.name));
+        let refuse_fn = Self::list_refusal_fn_ident(model);
         let filter_fn = format_ident!("{}_event_matches", Self::to_snake_case(&model.name));
         let has_id = model.identity_field().is_some();
         let id_field = Self::id_field_ident(model);
@@ -349,13 +350,18 @@ impl ApiGenerator {
                     ("as_of" = Option<usize>, Query, description = "Row-count watermark for a point-in-time read (#85); non-numeric → 400"),
                 ),
                 responses(
-                    (status = 200, description = #list_summary, body = Vec<#model_name>)
+                    (status = 200, description = #list_summary, body = Vec<#model_name>),
+                    (status = 400, description = "Unknown query parameter, unknown sort field, or non-numeric as_of")
                 )
             )]
             async fn #list_fn(
                 Query(params): Query<HashMap<String, String>>,
                 State(db): State<Arc<RwLock<super::Database>>>,
             ) -> Response {
+                if let Some(__refusal) = #refuse_fn(&params) {
+                    return (StatusCode::BAD_REQUEST, Json(json!({ "error": __refusal })))
+                        .into_response();
+                }
                 let mut qp = forgedb_query_params::QueryParams::from_map(params.clone());
                 qp.pagination.limit = params
                     .get("limit")
@@ -558,8 +564,76 @@ impl ApiGenerator {
         };
 
         let sort_tokens = Self::generate_list_sort(model);
+        let refusal_tokens = Self::generate_list_refusal(model);
         let scan_helpers = Self::generate_list_scan_helpers(model);
-        Ok(quote! { #tokens #sort_tokens #scan_helpers })
+        Ok(quote! { #tokens #sort_tokens #refusal_tokens #scan_helpers })
+    }
+
+    fn list_refusal_fn_ident(model: &forgedb_parser::Model) -> proc_macro2::Ident {
+        format_ident!("__{}_list_param_refusal", Self::to_snake_case(&model.name))
+    }
+
+    fn generate_list_refusal(model: &forgedb_parser::Model) -> TokenStream {
+        let refuse_fn = Self::list_refusal_fn_ident(model);
+        let sortable: Vec<&str> = model
+            .fields
+            .iter()
+            .filter(|f| Self::is_filterable_field(&f.field_type))
+            .map(|f| f.name.as_str())
+            .collect();
+        let mut accepted: Vec<&str> = vec!["limit", "offset", "sort", "order", "as_of"];
+        if !model.projections.is_empty() {
+            accepted.push("projection");
+        }
+        for name in &sortable {
+            if !accepted.contains(name) {
+                accepted.push(name);
+            }
+        }
+        let sort_is_a_field = sortable.contains(&"sort");
+        let sort_check = if sort_is_a_field {
+            quote! {}
+        } else {
+            quote! {
+                if let Some(__sort) = params.get("sort") {
+                    if __sort.contains(',') {
+                        return Some(format!(
+                            "sort takes one field, got `{}`; sortable fields: {}",
+                            __sort,
+                            __SORTABLE.join(", ")
+                        ));
+                    }
+                    if !__SORTABLE.contains(&__sort.as_str()) {
+                        return Some(format!(
+                            "unknown sort field `{}`; sortable fields: {}",
+                            __sort,
+                            __SORTABLE.join(", ")
+                        ));
+                    }
+                }
+            }
+        };
+        quote! {
+            fn #refuse_fn(params: &HashMap<String, String>) -> Option<String> {
+                const __ACCEPTED: &[&str] = &[#(#accepted),*];
+                const __SORTABLE: &[&str] = &[#(#sortable),*];
+                let mut __unknown: Vec<&str> = params
+                    .keys()
+                    .map(|__k| __k.as_str())
+                    .filter(|__k| !__ACCEPTED.contains(__k))
+                    .collect();
+                if !__unknown.is_empty() {
+                    __unknown.sort_unstable();
+                    return Some(format!(
+                        "unknown query parameter `{}`; accepted parameters: {}",
+                        __unknown.join("`, `"),
+                        __ACCEPTED.join(", ")
+                    ));
+                }
+                #sort_check
+                None
+            }
+        }
     }
 
     fn generate_list_sort(model: &forgedb_parser::Model) -> TokenStream {
