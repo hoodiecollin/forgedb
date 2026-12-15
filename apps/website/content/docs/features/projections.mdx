@@ -64,6 +64,5 @@ An ad-hoc `?fields=title,slug` would put a runtime column list on the wire and m
 
 - **Declared projections only.** No ad-hoc `?fields=` selection — the projected column set is a closed, compile-time set per model.
 - **Relation fields cannot be projected** (rejected at compile time).
-- REST `list` projection shrinks only the **wire** — the server still reads full rows to filter and sort, so the column-skip win is on the point-`get` and browser-replica paths (a narrow read faults in only the projected columns). See
-  [Browser read-replica](/docs/features/browser-replica/) for the fault-in behavior and
+- REST `list` projection shrinks only the **wire** — the server still reads full rows to filter and sort, so the column-skip win is on the point-`get` path. See
   [Point-in-time reads](/docs/features/snapshot-reads/) for the `_at` snapshot forms.

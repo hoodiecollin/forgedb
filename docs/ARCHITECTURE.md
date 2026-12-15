@@ -45,7 +45,7 @@ forgedb-codegen       one generator per artifact:
    ├─ ApiGenerator         → api.rs        (axum REST + WS routes)
    ├─ CorePackage          → core/         (database.rs as a library crate — everything links it)
    ├─ ServerPackage        → server/       (api.rs + a generated main.rs)
-   ├─ Napi/Pyo3/Ffi/Wasm   → the four wrapper packages over core/
+   ├─ Napi/Pyo3/Ffi        → the three wrapper packages over core/
    ├─ GoGenerator          → go/           (cgo source over the ffi staticlib)
    ├─ TypeScriptGenerator  → types.ts      (typed SDK client)
    ├─ StubGenerator        → placeholder stubs README  (no UI/component codegen today)
@@ -173,7 +173,7 @@ once per *app*.
   Cargo.lock            # one resolution shared by every app
   target/               # one target dir shared by every app
   apps/<member-hash>/   # one CONTAINER per app — a marker file, and no manifest
-    core/ server/ napi/ pyo3/ ffi/ wasm/        # the members are one level deeper
+    core/ server/ napi/ pyo3/ ffi/              # the members are one level deeper
     transform-<a>-<b>/ engine-<a>-<b>/
 ```
 
@@ -226,7 +226,7 @@ workspace above:
 |---|---|---|---|
 | `core/` | rlib | any Rust target is declared | the one `database.rs`, verbatim as `src/lib.rs` |
 | `server/` | bin | the API target is declared | `api.rs` + a generated `main.rs` |
-| `napi/` `pyo3/` `ffi/` `wasm/` | cdylib (`ffi` also staticlib) | that runtime is declared | the wrapper only |
+| `napi/` `pyo3/` `ffi/` | cdylib (`ffi` also staticlib) | that runtime is declared | the wrapper only |
 | `transform-<a>-<b>/` `engine-<a>-<b>/` | bin | `migrate build` / `migrate engine` | version-stamped databases |
 
 **Layering is a correctness property, not a build-time optimization.** Before it, five code
@@ -284,8 +284,7 @@ directory. Two ordering rules follow, and cargo's failure modes are what force t
   delete `napi/`.
 
 `default-members` is derived by **filtering the already-computed `members` vector in the same
-function**, excluding `wasm`/`transform-*`/`engine-*` so a bare `cargo build` at the cache root
-does not fail on the replica's `wasm32`-only imports. Two derivations is how a skew happens, and
+function**, excluding the `transform-*`/`engine-*` migration binaries. Two derivations is how a skew happens, and
 a `default-members` that is not a subset of `members` is project-wide fatal.
 
 **The driver is the only thing that runs cargo** (`src/commands/build/driver.rs`), split into a
@@ -294,15 +293,14 @@ invocations and compiles nothing, which is both the C7 answer ("show me what you
 in a directory I cannot see") and the seam that makes the driver testable without mocking cargo —
 mocking it would encode the same misunderstanding of cargo the change exists to fix.
 
-- **One invocation per target triple**, not per package: `--target` is invocation-wide, so a
-  package set containing the replica cannot be expressed in one call. The split is on the target
-  axis, which is forced; splitting per package would forfeit the shared graph.
+- **One invocation for the package set**, not one per package: every package builds for the
+  host, so they share one dependency graph; splitting per package would forfeit it.
 - **`[profile.*]` is never emitted into a member manifest**, because cargo silently ignores it
   there (`warning: profiles for the non root package will be ignored`) — three shipped scaffolds
   carried one that read as applied and was not. The profile floor lives on the invocation instead:
   every call carries `--config 'profile.release.panic="unwind"'`, which **beats** a machine-wide
-  `$CARGO_HOME/config.toml` that would otherwise turn every FFI panic into a process abort, and
-  the wasm32 call alone carries the whole-graph `opt-level="s"`. The flag form is chosen over the
+  `$CARGO_HOME/config.toml` that would otherwise turn every FFI panic into a process abort. The
+  flag form is chosen over the
   environment variable because it is visible in what `--plan` prints.
 - **Artifact paths are read out of cargo's JSON message stream and existence-checked**, never
   composed by joining `target/release/…` — `CARGO_TARGET_DIR` and `[build] target-dir` move it
@@ -346,7 +344,7 @@ generated text that describes it, and every delivered path is printed (C7).
 | `pyo3` | cdylib | `<output>/pyo3/` | `_forgedb_native.abi3.so` |
 | `ffi` | **staticlib** | `<output>/ffi/` | `libforgedb.a` |
 | `ffi` (again) | staticlib | `<output>/go/` | `libforgedb.a` |
-| `core` `server` `wasm` `transform-*` `engine-*` | — | none | — |
+| `core` `server` `transform-*` `engine-*` | — | none | — |
 
 - **The match over `PackageKind` is total, with no wildcard arm**, so adding a kind is a
   compile error rather than a silent non-delivery. The undelivered kinds are listed
@@ -422,7 +420,7 @@ The workspace splits cleanly into three tiers.
 
 ### Substrate (generated code links these; published, a stability surface)
 
-`forgedb-types`, `forgedb-storage` (facade) + `forgedb-storage-native` + `forgedb-storage-web`,
+`forgedb-types`, `forgedb-storage` (facade) + `forgedb-storage-native`,
 `forgedb-wal`, `forgedb-changefeed`, `forgedb-auth`, `forgedb-query-params`,
 `forgedb-compaction`, `forgedb-txn`, `forgedb-coordinator`. Cataloged in
 [PUBLIC_CRATES.md](./PUBLIC_CRATES.md).
@@ -547,7 +545,7 @@ axum router (generated in api.rs)
    ├─ __ops_routes()   /health /ready /metrics /snapshot   (unauthenticated)
    └─ tenant guard ──► __data_routes()
         │                 REST CRUD + list (?filter/sort/paginate)
-        │                 WS /subscribe /live-query /replicate
+        │                 WS /subscribe /live-query
         ▼
    forgedb-auth (verify JWT + tenant cross-check, when configured)
         │
@@ -717,8 +715,8 @@ format break:
   `forgedb-coordinator` holds the `DirLock` and serializes the commit turn).
 - **Change feed** (in-process, field-blind broadcast) → **live queries** (stateful,
   removal-aware result sets) → **durable replication broker** (`forgedb-changefeed::durable`,
-  resumable by global offset) → **browser read-replica** (the same generated `database.rs`
-  compiled to wasm32 against `forgedb-storage-web`, catching up from `/replicate`).
+  resumable by global offset), whose log point-in-time recovery replays through the generated
+  `apply_frame` / `recover_to`.
 
 The ceiling is one physical append point per column — *concurrent prepare, serialized commit*.
 Multi-machine replication/consensus is a separate future product, not these tiers.
@@ -809,8 +807,11 @@ a guard test, not only by a doc comment.
   in-process compaction reclaims them (`forgedb-compaction`).
 - **Watermark snapshots over MVCC version chains.** No per-row version metadata; the cost is
   that a compaction renumbers rows within an epoch, so pinned watermarks are epoch-scoped.
-- **Storage facade over a target branch in codegen.** The generated `database.rs` compiles to
-  both native and wasm32 with zero codegen branches; the facade absorbs the difference.
+- **A storage facade over naming the engine crate.** The generated `database.rs` imports only
+  `forgedb_storage`, which re-exports `forgedb-storage-native`, so the engine crate can change
+  without a change to generated code or to released scaffolds. The cost is one extra crate with
+  no code of its own. ForgeDB builds for host targets only; the `wasm32` backend was removed
+  (#593).
 - **Per-process auto-increment counters made conflict-visible, over a shared allocator.** A
   coordinator-side sequence would put a schema-shaped concern inside schema-agnostic substrate;
   instead each process allocates locally and the *collision* is detected through the opaque

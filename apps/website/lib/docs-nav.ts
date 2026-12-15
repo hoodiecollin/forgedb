@@ -59,7 +59,6 @@ export const docsNav: NavGroup[] = [
       { title: "Multi-tenancy & auth", href: "/docs/features/multi-tenancy/" },
       { title: "Backup & restore", href: "/docs/features/backup-restore/" },
       { title: "Point-in-time reads", href: "/docs/features/snapshot-reads/" },
-      { title: "Browser read-replica", href: "/docs/features/browser-replica/" },
       { title: "Migrations", href: "/docs/features/migrations/" },
       { title: "Column projections", href: "/docs/features/projections/" },
     ],

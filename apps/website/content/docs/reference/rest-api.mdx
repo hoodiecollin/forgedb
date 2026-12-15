@@ -86,20 +86,22 @@ Point liveness probes at `/health`, readiness at `/ready`. See
 
 ## WebSocket routes
 
-Realtime streams. `/subscribe`, `/live-query`, and `/replicate` all sit **behind** the
-tenant guard.
+Realtime streams. `/subscribe` and `/live-query` both sit **behind** the tenant guard.
 
 | Route | Kind | Payload |
 |---|---|---|
 | `GET /subscribe/<model-kebab>?<field>=<value>` | Change feed (insert/update/delete/link events). | Typed JSON events, filtered by a generated per-model matcher. |
 | `GET /live-query/<model>?<field>=<value>` | Stateful result-set subscription. | Typed `<Model>LiveDelta` (`Init`/`Added`/`Updated`/`Removed`). |
-| `GET /replicate?after=<offset>` | Durable, resumable replication stream. | Opaque binary `PersistedEvent` frames from a monotonic global offset. |
 
-<Callout type="warning" title="/replicate requires the broker">
-The `/replicate` endpoint (and the browser read-replica that consumes it) only functions
-when the durable broker is attached. Set `[runtime].replication = true` — see
-[`[runtime]`](/docs/config/runtime/). `/subscribe` and `/live-query` are in-process and
-always available; their broadcast buffer is `[runtime].changefeed_capacity`.
+Both are in-process and always available; their broadcast buffer is
+`[runtime].changefeed_capacity` (see [`[runtime]`](/docs/config/runtime/)). Both are
+best-effort broadcasts with no resume offset; see
+[live queries](/docs/features/live-queries/).
+
+<Callout type="note" title="There is no /replicate route">
+The durable `/replicate` stream existed only to feed the browser read-replica, and both were
+removed in 0.6.0. `[runtime].replication` still attaches the durable broker, whose log is the
+input to [point-in-time recovery](/docs/features/backup-restore/); no route serves it.
 </Callout>
 
 `/subscribe` and `/live-query` accept only filterable fields as query keys. Any other key,

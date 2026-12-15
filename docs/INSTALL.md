@@ -144,7 +144,7 @@ CLI generates against.
 | Crate | Version | Role |
 |---|---|---|
 | `forgedb-types` | `0.2` | Core type system (uuid, timestamp, primitives) |
-| `forgedb-storage` | `0.2` | Columnar storage facade (native positional-I/O / wasm arena) |
+| `forgedb-storage` | `0.2` | Columnar storage facade (positional-I/O columns) |
 | `forgedb-wal` | `0.2` | Write-ahead log (opaque `Raw` durable-write path) |
 | `forgedb-changefeed` | `0.2` | Change-feed broadcast + durable resumable broker substrate |
 | `forgedb-auth` | `0.3` | Verify-only JWT + tenant cross-check middleware (opt-in `jwks-http` fetch/rotation) |

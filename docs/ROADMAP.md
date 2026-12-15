@@ -10,7 +10,9 @@ found by using the released product.
   scheduled yet. [WHAT_V1_IS.md](./WHAT_V1_IS.md) states what ForgeDB guarantees today and what
   it does not.
 - **Decided changes:** the browser target (the WASM read replica, `forgedb-storage-web` and the
-  `/replicate` endpoint) is being removed in the next release. It is a breaking change; see
-  [#593](https://github.com/hoodiecollin/forgedb/issues/593).
+  `/replicate` endpoint) is removed in 0.6.0. It is a breaking change; see
+  [UPGRADING.md](./UPGRADING.md) and [#593](https://github.com/hoodiecollin/forgedb/issues/593).
+  Browser support may return later from a new design
+  ([#563](https://github.com/hoodiecollin/forgedb/issues/563)).
 - **Closed ideas:** issues closed as "not planned" keep their design notes and are reopened if
   a real need appears.

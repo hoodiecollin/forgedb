@@ -12,6 +12,62 @@ Version policy is [`SEMVER.md`](SEMVER.md); pre-1.0, a **minor** bump is where b
 
 ---
 
+## 0.6.0
+
+One break: **the browser target was removed** (#593). It touches no data directory, and every
+retired spelling is loud.
+
+### 1. The browser target was removed
+
+ForgeDB no longer generates, builds or serves anything for the browser. Removed:
+
+- the WASM read-replica: `forgedb generate browser --replica`, the `browser-replica` value of
+  `[generate].targets` and its older spelling `wasm`, the `wasm/` package in the build cache, and
+  `forgedb build --print-artifact wasm`;
+- the `--replica` mode flag on `forgedb generate`;
+- the `[wasm]` table in `forgedb.toml`;
+- the generated `/replicate` WebSocket endpoint, whose only consumer was the replica;
+- the `forgedb-storage-web` crate, and the `wasm32` branches in `forgedb-storage`,
+  `forgedb-types` and `forgedb-wal`.
+
+The replica was built before the placement, delivery and fingerprint model every other target
+now follows (#332, #337, #338), and the documentation still offered it to app builders as a
+current feature. It is removed rather than deprecated. Browser support may return later, from a
+new design rather than this one; #563 records that.
+
+`browser-replica` and `wasm` in `[generate].targets`, `--replica` and a `[wasm]` table each fail
+with an error that names the removal, not the generic unknown-value error. The next `forgedb
+generate` also deletes a leftover `wasm/` package from the build cache.
+
+**What stays.** These have native users and are unchanged:
+
+- The `forgedb-storage` facade. Generated code and released scaffolds import `forgedb_storage`
+  by name; it now re-exports `forgedb-storage-native` only. No import changes.
+- The durable replication broker (`forgedb-changefeed::durable`), `[runtime].replication`, and
+  the generated `apply_frame` / `recover_to`. Point-in-time recovery works as before
+  ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)); the broker's log is now read only by recovery,
+  not served over the network.
+- The `/subscribe` and `/live-query` WebSocket routes.
+
+**Remedy:**
+
+1. Delete `browser-replica` (or `wasm`) from `[generate].targets`, delete the `[wasm]` table, and
+   remove `generate browser --replica` and `--print-artifact wasm` from scripts and CI.
+2. Replace the replica in your client. Read through the generated REST API, for example with the
+   TypeScript SDK (`forgedb generate node --sdk`), and take live updates from
+   `/live-query/<model>` or `/subscribe/<model>`. Those streams are in-process and best-effort,
+   not resumable: after a reconnect a live query starts again from a fresh `Init`. ForgeDB has
+   nothing for offline reads in the browser; if your app needs them, it has to cache the data
+   itself.
+3. If you set `[runtime].replication = true` only so the replica could follow `/replicate`, set
+   it back to `false`: the broker costs a second fsync barrier on every write. Keep it `true` if
+   you use point-in-time recovery.
+4. If you depend on `forgedb-storage-web` directly, it stays at 0.2.0 and gets no further
+   release.
+5. If you need the replica as it was, stay on 0.5.x.
+
+---
+
 ## 0.5.0
 
 Nine breaks — four in `forgedb.toml`, four in the CLI surface, and one in the migration-record
@@ -124,7 +180,7 @@ shows up when someone copies a value from a doc into the wrong file.
 | Old config value | Now write | CLI equivalent |
 |---|---|---|
 | `typescript` | `node-sdk` (or `bun-sdk`) | `generate node --sdk` |
-| `wasm` | `browser-replica` | `generate browser --replica` |
+| `wasm` | `browser-replica` (removed in 0.6.0) | `generate browser --replica` (removed in 0.6.0) |
 | `rust`, `api`, `openapi`, `stubs`, `ffi` | unchanged | `generate <name>` |
 | `rust-sdk`, `python-sdk`, `go-sdk` | unchanged | `generate <runtime> --sdk` |
 | *(no spelling existed)* | `node-runtime`, `bun-runtime`, `python-runtime`, `go-runtime` | `generate <runtime> --runtime` |
@@ -226,7 +282,7 @@ whole point — a flag that reads as applied and is not is the failure mode this
 |---|---|---|
 | `forgedb migrate up` | `migrate build` then `migrate run` | A wrapper over those two, not a capability. Its per-tenant sweep and version auto-detection are tracked as **#373**. |
 | `forgedb migrate up --tenant-root` | a loop over `migrate run` (see [MIGRATIONS.md](MIGRATIONS.md)) | Same removal; **#373** restores the sweep. |
-| `forgedb build --target <native\|wasm\|both>` | declare `browser-replica` in `[generate].targets` | It ran `cargo build --target wasm32-unknown-unknown` **in your current directory** — i.e. it tried to build your axum server for the browser — and ran `rustup target add` behind your back. ForgeDB no longer mutates your toolchain; the driver issues the target split itself, and a missing target is already a clear rustc error telling you to add it. |
+| `forgedb build --target <native\|wasm\|both>` | declare `browser-replica` in `[generate].targets` (itself removed in 0.6.0) | It ran `cargo build --target wasm32-unknown-unknown` **in your current directory** — i.e. it tried to build your axum server for the browser — and ran `rustup target add` behind your back. ForgeDB no longer mutates your toolchain; the driver issues the target split itself, and a missing target is already a clear rustc error telling you to add it. |
 | `forgedb init --rust` | *(nothing — it is the only mode)* | `init` scaffolds no Rust crate at all now, so the flag had nothing left to select. |
 | `forgedb init --api-only` | *(nothing — it is the only mode)* | Same: with no Rust scaffold, every project is what `--api-only` used to mean. |
 | `forgedb migrate build -o/--output <dir>` | *(nothing — the cache decides)* | It named a directory for a crate ForgeDB now places itself, in the workspace it owns. |

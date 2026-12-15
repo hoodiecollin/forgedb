@@ -11,7 +11,7 @@ applies `replayed` in order, then drains `receiver` skipping every event with
 `max` caps the replay exactly as in [`DurableBroker::read_from`]. If it stops
 the replay short of `boundary`, the events between the last replayed offset
 and `boundary` reach the caller on neither path, so pass a `max` that reaches
-the watermark (the generated `/replicate` handler passes `usize::MAX`).
+the watermark, such as `usize::MAX`.
 
 This takes `&self` while [`DurableBroker::record`] takes `&mut self`, so no
 record can interleave between the subscribe and the replay.

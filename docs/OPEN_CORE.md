@@ -35,7 +35,7 @@ This means the project will **never**:
 |---|---|---|
 | **`forgedb` CLI** | `src/` | `init`, `generate`, `build`, `dev`, `migrate`, `backup`, `tenant`, `coordinate`, … |
 | **Compiler internals** | `crates/{parser,codegen,validation,migrations,backup,watcher}` | Published so `cargo install forgedb` builds from the registry. Per `SEMVER.md`, **not** a stable public API. |
-| **Substrate crates** | `crates/{types,storage,storage-native,storage-web,wal,changefeed,auth,query-params,compaction,txn,coordinator}` | Schema-agnostic. Stable public API (semver'd). Generated code links these. |
+| **Substrate crates** | `crates/{types,storage,storage-native,wal,changefeed,auth,query-params,compaction,txn,coordinator}` | Schema-agnostic. Stable public API (semver'd). Generated code links these. |
 | **LSP server** | `crates/lsp-server` | Editor language features. |
 | **Docs / examples / benchmarks** | `docs/`, `examples/`, `benchmarks/` | The adoption surface — kept honest on purpose. |
 | **Inspector** | `apps/inspector` | A **generic dev/ops tool** (Next.js + Tauri) that talks to any running ForgeDB server over its REST/WS contract. It is *not* a generated per-schema artifact, and it is *not* the shipped app's data plane — it is developer tooling, like `psql`. Free and open. |

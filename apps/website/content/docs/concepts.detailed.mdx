@@ -41,7 +41,6 @@ forgedb-codegen       one generator per artifact:
    ├─ ApiGenerator         → api.rs        (axum REST + WS routes)
    ├─ StubGenerator        → stubs/README  (placeholder for hand-written impls; no UI codegen)
    ├─ OpenApiGenerator     → openapi.json  (offline OpenAPI 3.1 document)
-   ├─ WasmGenerator        → replica/*     (browser read-replica; opt-in)
    └─ TransformGenerator   → transform-<F>-<T>/*     (offline data migration bin)
 ```
 
@@ -61,7 +60,7 @@ The crates the generated code links — `forgedb-storage`, `forgedb-types`, `for
 
 ### 2. Access / transport glue
 
-Layers over the already-generated, schema-specific API: language bindings (Python / Node / Deno FFI), a WASM host, a subscription socket. They expose the tailored surface to another language or channel; the tailored logic stays generated.
+Layers over the already-generated, schema-specific API: language bindings (Python / Node / Deno FFI) and a subscription socket. They expose the tailored surface to another language or channel; the tailored logic stays generated.
 
 ## Storage model
 
@@ -101,7 +100,7 @@ axum router (generated in api.rs)
    ├─ __ops_routes()   /health /ready /metrics /snapshot   (unauthenticated)
    └─ tenant guard ──► __data_routes()
         │                 REST CRUD + list (?filter/sort/paginate)
-        │                 WS /subscribe /live-query /replicate
+        │                 WS /subscribe /live-query
         ▼
    forgedb-auth (verify JWT + tenant cross-check, when configured)
         │
@@ -112,7 +111,7 @@ axum router (generated in api.rs)
         └─ generated Database (read/write over forgedb-storage + forgedb-wal)
 ```
 
-`__ops_routes()` — `/health`, `/ready`, `/metrics`, `/snapshot` — is merged in unguarded. `__data_routes()` carries REST CRUD, list with query-string filter/sort/paginate, and the WebSocket `/subscribe`, `/live-query`, and `/replicate` routes. When auth is configured, the tenant guard wraps `__data_routes()`: `forgedb-auth` verifies the asymmetric JWT and cross-checks the configured tenant claim against the process's tenant (wrong tenant → 403). Past the guard, generated per-model handlers link `forgedb-query-params` for parsing, a generated closed-set matcher/comparator for all field-aware logic, and the generated `Database` over `forgedb-storage` + `forgedb-wal`.
+`__ops_routes()` — `/health`, `/ready`, `/metrics`, `/snapshot` — is merged in unguarded. `__data_routes()` carries REST CRUD, list with query-string filter/sort/paginate, and the WebSocket `/subscribe` and `/live-query` routes. When auth is configured, the tenant guard wraps `__data_routes()`: `forgedb-auth` verifies the asymmetric JWT and cross-checks the configured tenant claim against the process's tenant (wrong tenant → 403). Past the guard, generated per-model handlers link `forgedb-query-params` for parsing, a generated closed-set matcher/comparator for all field-aware logic, and the generated `Database` over `forgedb-storage` + `forgedb-wal`.
 
 ## Design decisions and their trade-offs
 
