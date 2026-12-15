@@ -371,7 +371,16 @@ fn struct_members(schema: &Schema, name: &str) -> Vec<(String, Shape)> {
         .map(|def| {
             def.fields
                 .iter()
-                .filter_map(|f| Shape::of(schema, &f.field_type).map(|s| (f.name.clone(), s)))
+                .map(|f| {
+                    let shape = Shape::of(schema, &f.field_type).unwrap_or_else(|| {
+                        panic!(
+                            "struct member {name}.{} has no stated encoding; \
+                             validate_fixed_shapes must refuse it before generation",
+                            f.name
+                        )
+                    });
+                    (f.name.clone(), shape)
+                })
                 .collect()
         })
         .unwrap_or_default()

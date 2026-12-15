@@ -162,6 +162,7 @@ pub struct UserScanRef<'a> {
     pub __slot: usize,
     pub id: Uuid,
     pub email: &'a str,
+    pub age: Option<u32>,
 }
 #[derive(serde::Serialize)]
 pub struct UserPageRef<'a> {
@@ -209,10 +210,7 @@ impl UserStorage {
                     root.join("user/variable/string_offsets_1.bin"),
                 )
                 .expect("Failed to create variable column"),
-            age_col: FixedColumn::new(
-                    root.join("user/fixed/bytes_2.bin"),
-                    std::mem::size_of::<Option<u32>>(),
-                )
+            age_col: FixedColumn::new(root.join("user/fixed/u32_2.bin"), 5usize)
                 .expect("Failed to create fixed column"),
             email_index: std::sync::Arc::new(std::collections::HashMap::new()),
             tombstones: forgedb_storage::Tombstones::new(
@@ -289,10 +287,7 @@ impl UserStorage {
                     root.join("user/variable/string_offsets_1.bin"),
                 )
                 .expect("Failed to create variable column"),
-            age_col: FixedColumn::new(
-                    root.join("user/fixed/bytes_2.bin"),
-                    std::mem::size_of::<Option<u32>>(),
-                )
+            age_col: FixedColumn::new(root.join("user/fixed/u32_2.bin"), 5usize)
                 .expect("Failed to create fixed column"),
             email_index: std::sync::Arc::new(std::collections::HashMap::new()),
             tombstones: forgedb_storage::Tombstones::new(
@@ -329,10 +324,9 @@ impl UserStorage {
             forgedb_storage::ColumnKind::Variable, relative_path :
             "variable/string_data_1.bin".to_string(), }, forgedb_storage::ColumnMetadata
             { name : "age".to_string(), column_type :
-            forgedb_storage::ColumnType::FixedBytes(std::mem::size_of:: < Option < u32 >>
-            ()), column_index : 2usize, value_size : std::mem::size_of:: < Option < u32
-            >> (), kind : forgedb_storage::ColumnKind::Fixed, relative_path :
-            "fixed/bytes_2.bin".to_string(), }
+            forgedb_storage::ColumnType::FixedBytes(5usize), column_index : 2usize,
+            value_size : 5usize, kind : forgedb_storage::ColumnKind::Fixed, relative_path
+            : "fixed/u32_2.bin".to_string(), }
         ];
         let __manifest_abs = root.join("user/manifest.json");
         let __compaction_epoch = forgedb_storage::Manifest::load_from(&__manifest_abs)
@@ -417,13 +411,12 @@ impl UserStorage {
             .expect("Failed to append to column");
         self.email_col.append_string(&record.email).expect("Failed to append string");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.age as *const _ as *const u8,
-                    std::mem::size_of_val(&record.age),
-                )
-            };
-            self.age_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 5usize];
+            if let Some(__fx_x0) = &record.age {
+                __fx[0] = 1u8;
+                __fx[1..5].copy_from_slice(&(*__fx_x0).to_le_bytes());
+            }
+            self.age_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -513,13 +506,12 @@ impl UserStorage {
             .expect("Failed to append to column");
         self.email_col.append_string(&record.email).expect("Failed to append string");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.age as *const _ as *const u8,
-                    std::mem::size_of_val(&record.age),
-                )
-            };
-            self.age_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 5usize];
+            if let Some(__fx_x0) = &record.age {
+                __fx[0] = 1u8;
+                __fx[1..5].copy_from_slice(&(*__fx_x0).to_le_bytes());
+            }
+            self.age_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -628,13 +620,12 @@ impl UserStorage {
             .expect("Failed to append to column");
         self.email_col.append_string(&record.email).expect("Failed to append string");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.age as *const _ as *const u8,
-                    std::mem::size_of_val(&record.age),
-                )
-            };
-            self.age_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 5usize];
+            if let Some(__fx_x0) = &record.age {
+                __fx[0] = 1u8;
+                __fx[1..5].copy_from_slice(&(*__fx_x0).to_le_bytes());
+            }
+            self.age_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(true).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -745,7 +736,7 @@ impl UserStorage {
         }
         while self.age_col.len() < __anchor {
             self.age_col
-                .append_bytes(&vec![0u8; std::mem::size_of:: < Option < u32 >> ()])
+                .append_bytes(&[0u8; 5usize])
                 .expect("Failed to backfill column");
         }
         self.id_col
@@ -785,14 +776,13 @@ impl UserStorage {
                     .append_string(&record.email)
                     .expect("Failed to append string");
                 {
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(
-                            &record.age as *const _ as *const u8,
-                            std::mem::size_of_val(&record.age),
-                        )
-                    };
+                    let mut __fx = [0u8; 5usize];
+                    if let Some(__fx_x0) = &record.age {
+                        __fx[0] = 1u8;
+                        __fx[1..5].copy_from_slice(&(*__fx_x0).to_le_bytes());
+                    }
                     self.age_col
-                        .append_bytes(bytes)
+                        .append_bytes(&__fx)
                         .expect("Failed to append to column");
                 }
                 self.tombstones
@@ -1047,13 +1037,12 @@ impl UserStorage {
             .expect("Failed to append to column");
         self.email_col.append_string(&record.email).expect("Failed to append string");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.age as *const _ as *const u8,
-                    std::mem::size_of_val(&record.age),
-                )
-            };
-            self.age_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 5usize];
+            if let Some(__fx_x0) = &record.age {
+                __fx[0] = 1u8;
+                __fx[1..5].copy_from_slice(&(*__fx_x0).to_le_bytes());
+            }
+            self.age_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(deleted).expect("Failed to append tombstone");
         self.row_count += 1;
@@ -1085,11 +1074,16 @@ impl UserStorage {
             .read_string(row_index)
             .expect("Failed to read string");
         let age_value: Option<u32> = {
-            let bytes = self
+            let __fx_raw = self
                 .age_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Option<u32>) }
+            let __fx: &[u8] = &__fx_raw;
+            match __fx[0] {
+                0u8 => None,
+                1u8 => Some(u32::from_le_bytes(__forgedb_take::<4>(__fx, 1))),
+                __fx_b0 => __forgedb_corrupt("User", "age", row_index, __fx_b0),
+            }
         };
         Some(User {
             id: id_value,
@@ -1286,6 +1280,7 @@ impl UserStorage {
         struct __UserScanBufs {
             id_col: forgedb_storage::BufferedFixedColumn,
             email_col: forgedb_storage::BufferedVariableColumn,
+            age_col: forgedb_storage::BufferedFixedColumn,
         }
         let __bufs = __UserScanBufs {
             id_col: self
@@ -1294,6 +1289,10 @@ impl UserStorage {
                 .expect("Failed to bulk-load scan column"),
             email_col: self
                 .email_col
+                .gather_buffered(&__rows)
+                .expect("Failed to bulk-load scan column"),
+            age_col: self
+                .age_col
                 .gather_buffered(&__rows)
                 .expect("Failed to bulk-load scan column"),
         };
@@ -1310,10 +1309,23 @@ impl UserStorage {
                 .email_col
                 .read_str(__slot)
                 .expect("Failed to read string");
+            let age_value: Option<u32> = {
+                let __fx_raw = __bufs
+                    .age_col
+                    .read_bytes(__slot)
+                    .expect("Failed to read from column");
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    1u8 => Some(u32::from_le_bytes(__forgedb_take::<4>(__fx, 1))),
+                    __fx_b0 => __forgedb_corrupt("User", "age", __rows[__slot], __fx_b0),
+                }
+            };
             let __row_ref = UserScanRef {
                 __slot,
                 id: id_value,
                 email: email_value,
+                age: age_value,
             };
             if keep(&__row_ref) {
                 __refs.push(__row_ref);
@@ -1348,6 +1360,7 @@ impl UserStorage {
         struct __UserPageScanBufs {
             id_col: forgedb_storage::BufferedFixedColumn,
             email_col: forgedb_storage::BufferedVariableColumn,
+            age_col: forgedb_storage::BufferedFixedColumn,
         }
         let __bufs = __UserPageScanBufs {
             id_col: self
@@ -1356,6 +1369,10 @@ impl UserStorage {
                 .expect("Failed to bulk-load scan column"),
             email_col: self
                 .email_col
+                .gather_buffered(&__rows)
+                .expect("Failed to bulk-load scan column"),
+            age_col: self
+                .age_col
                 .gather_buffered(&__rows)
                 .expect("Failed to bulk-load scan column"),
         };
@@ -1372,10 +1389,23 @@ impl UserStorage {
                 .email_col
                 .read_str(__slot)
                 .expect("Failed to read string");
+            let age_value: Option<u32> = {
+                let __fx_raw = __bufs
+                    .age_col
+                    .read_bytes(__slot)
+                    .expect("Failed to read from column");
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    1u8 => Some(u32::from_le_bytes(__forgedb_take::<4>(__fx, 1))),
+                    __fx_b0 => __forgedb_corrupt("User", "age", __rows[__slot], __fx_b0),
+                }
+            };
             let __row_ref = UserScanRef {
                 __slot,
                 id: id_value,
                 email: email_value,
+                age: age_value,
             };
             if keep(&__row_ref) {
                 __refs.push(__row_ref);
@@ -1391,29 +1421,15 @@ impl UserStorage {
             .map(|__r| __rows[__r.__slot])
             .collect();
         #[allow(non_camel_case_types)]
-        struct __UserPageBufs {
-            age_col: forgedb_storage::BufferedFixedColumn,
-        }
-        let __page_bufs = __UserPageBufs {
-            age_col: self
-                .age_col
-                .gather_buffered(&__page_rows)
-                .expect("Failed to bulk-load page column"),
-        };
+        struct __UserPageBufs {}
+        let __page_bufs = __UserPageBufs {};
         let mut __views: Vec<UserPageRef<'_>> = Vec::with_capacity(__page.len());
         for (__pslot, __ref) in __page.iter().enumerate() {
-            let age_value: Option<u32> = {
-                let bytes = __page_bufs
-                    .age_col
-                    .read_bytes(__pslot)
-                    .expect("Failed to read from column");
-                unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Option<u32>) }
-            };
             __views
                 .push(UserPageRef {
                     id: __ref.id,
                     email: __ref.email,
-                    age: age_value,
+                    age: __ref.age,
                 });
         }
         f(__total, &__views)
@@ -1468,11 +1484,23 @@ impl UserStorage {
                 .read_str(__pslot)
                 .expect("Failed to read string");
             let age_value: Option<u32> = {
-                let bytes = __bufs
+                let __fx_raw = __bufs
                     .age_col
                     .read_bytes(__pslot)
                     .expect("Failed to read from column");
-                unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Option<u32>) }
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    1u8 => Some(u32::from_le_bytes(__forgedb_take::<4>(__fx, 1))),
+                    __fx_b0 => {
+                        __forgedb_corrupt(
+                            "User",
+                            "age",
+                            __rows[__start..__end][__pslot],
+                            __fx_b0,
+                        )
+                    }
+                }
             };
             __views
                 .push(UserPageRef {
@@ -1548,11 +1576,16 @@ impl UserStorageReader {
             .read_string(row_index)
             .expect("Failed to read string");
         let age_value: Option<u32> = {
-            let bytes = self
+            let __fx_raw = self
                 .age_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Option<u32>) }
+            let __fx: &[u8] = &__fx_raw;
+            match __fx[0] {
+                0u8 => None,
+                1u8 => Some(u32::from_le_bytes(__forgedb_take::<4>(__fx, 1))),
+                __fx_b0 => __forgedb_corrupt("User", "age", row_index, __fx_b0),
+            }
         };
         Some(User {
             id: id_value,

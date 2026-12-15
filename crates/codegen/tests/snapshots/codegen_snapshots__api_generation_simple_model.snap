@@ -354,6 +354,7 @@ fn user_apply_sort(
     match sort.field.as_str() {
         "id" => rows.sort_by(|a, b| a.id.cmp(&b.id)),
         "email" => rows.sort_by(|a, b| a.email.cmp(&b.email)),
+        "age" => rows.sort_by(|a, b| a.age.cmp(&b.age)),
         _ => return,
     }
     if sort.is_descending() {
@@ -369,8 +370,9 @@ fn __user_list_param_refusal(params: &HashMap<String, String>) -> Option<String>
         "as_of",
         "id",
         "email",
+        "age",
     ];
-    const __SORTABLE: &[&str] = &["id", "email"];
+    const __SORTABLE: &[&str] = &["id", "email", "age"];
     let mut __unknown: Vec<&str> = params
         .keys()
         .map(|__k| __k.as_str())
@@ -418,6 +420,9 @@ fn __user_is_unfiltered(params: &HashMap<String, String>) -> bool {
     if params.contains_key("email") {
         return false;
     }
+    if params.contains_key("age") {
+        return false;
+    }
     true
 }
 fn __user_scan_matches(
@@ -445,6 +450,15 @@ fn __user_scan_matches(
             return false;
         }
     }
+    if let Some(want) = params.get("age") {
+        let __ok = match want.parse::<u32>().ok() {
+            Some(__w) => record.age == Some(__w),
+            None => false,
+        };
+        if !__ok {
+            return false;
+        }
+    }
     true
 }
 fn __user_scan_sort(
@@ -457,6 +471,7 @@ fn __user_scan_sort(
     match sort.field.as_str() {
         "id" => rows.sort_by(|a, b| a.id.cmp(&b.id)),
         "email" => rows.sort_by(|a, b| a.email.cmp(&b.email)),
+        "age" => rows.sort_by(|a, b| a.age.cmp(&b.age)),
         _ => return,
     }
     if sort.is_descending() {
@@ -485,6 +500,15 @@ fn user_event_matches(record: &super::User, params: &HashMap<String, String>) ->
             return false;
         }
     }
+    if let Some(want) = params.get("age") {
+        let __ok = match want.parse::<u32>().ok() {
+            Some(__w) => record.age == Some(__w),
+            None => false,
+        };
+        if !__ok {
+            return false;
+        }
+    }
     true
 }
 fn user_record_changed(a: &super::User, b: &super::User) -> bool {
@@ -500,7 +524,7 @@ fn user_record_changed(a: &super::User, b: &super::User) -> bool {
     false
 }
 fn __user_stream_param_refusal(params: &HashMap<String, String>) -> Option<String> {
-    const __ACCEPTED: &[&str] = &["id", "email"];
+    const __ACCEPTED: &[&str] = &["id", "email", "age"];
     let mut __unknown: Vec<&str> = params
         .keys()
         .map(|__k| __k.as_str())

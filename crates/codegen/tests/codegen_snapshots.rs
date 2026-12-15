@@ -39,7 +39,7 @@ fn simple_user_schema() -> Schema {
                 },
                 Field { position: None,
                     name: "age".to_string(),
-                    field_type: FieldType::OptionalStructType("u32".to_string()),
+                    field_type: FieldType::Nullable(Box::new(FieldType::U32)),
                     auto_generate: false,
                     unique: false,
                     indexed: false,
@@ -8011,6 +8011,31 @@ fn test_engine_generation_refuses_a_backward_or_unknown_hop() {
 }
 
 #[test]
+fn test_a_composite_type_without_a_stated_encoding_is_a_codegen_error_not_the_raw_path() {
+    let mut schema = parse_forge("Item {\n  id: +uuid\n  size: u32?\n}\n");
+    schema.models[0].fields[1].field_type = FieldType::OptionalStructType("Missing".to_string());
+    let err = RustGenerator::generate(&schema)
+        .expect_err("a ?Missing field with no struct Missing must not fall back to raw memory");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("'Item.size'") && msg.contains("no stated encoding"),
+        "the error names the field and the reason: {msg}"
+    );
+
+    let array = parse_forge("Note {\n  id: +uuid\n  tags: [string; 3]\n}\n");
+    let msg = RustGenerator::generate(&array)
+        .expect_err("[string; 3] has no fixed-width encoding")
+        .to_string();
+    assert!(msg.contains("'Note.tags'"), "the error names the field: {msg}");
+
+    let raw = RustGenerator::generate_with_config_and_engine(&schema, 1, 2, GenConfig::DEFAULT);
+    assert!(
+        raw.is_ok(),
+        "generation 2 hop modules keep the raw reader, so the check applies only from generation 3"
+    );
+}
+
+#[test]
 fn test_engine_generation_reads_the_raw_layout_and_writes_the_stated_one() {
     let schema = engine_hop_schema();
     for from in [1u32, 2] {
@@ -8868,7 +8893,7 @@ Note {
   status: Status
   at: timestamp
   origin: Point
-  tags: [string; 3]
+  tags: [u32; 3]
 }
 "#,
     )

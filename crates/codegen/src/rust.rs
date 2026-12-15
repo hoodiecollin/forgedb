@@ -239,6 +239,7 @@ impl RustGenerator {
     fn generate_code(schema: &Schema, schema_version: u32, engine_version: u32) -> Result<String> {
         Self::validate_projections(schema)?;
         Self::validate_on_delete(schema)?;
+        Self::validate_fixed_shapes(schema)?;
 
         let mut tokens = TokenStream::new();
 
@@ -3028,12 +3029,26 @@ impl RustGenerator {
         schema: &Schema,
         field_type: &forgedb_parser::FieldType,
     ) -> Option<crate::fixed_codec::Shape> {
-        use forgedb_parser::FieldType;
         if Self::active_cfg().raw_fixed_layout {
             return None;
         }
         let resolved = Self::resolved_type(schema, field_type);
-        let composite = match &resolved {
+        if !Self::is_codec_composite(&resolved) {
+            return None;
+        }
+        Some(
+            crate::fixed_codec::Shape::of(schema, &resolved).unwrap_or_else(|| {
+                panic!(
+                    "the composite fixed type {resolved:?} has no stated encoding; \
+                     validate_fixed_shapes must refuse it before generation"
+                )
+            }),
+        )
+    }
+
+    fn is_codec_composite(resolved: &forgedb_parser::FieldType) -> bool {
+        use forgedb_parser::FieldType;
+        match resolved {
             FieldType::Bytes(_)
             | FieldType::FixedArray(_, _)
             | FieldType::StructType(_)
@@ -3043,12 +3058,39 @@ impl RustGenerator {
                 FieldType::String | FieldType::StringN { .. } | FieldType::Json
             ),
             _ => false,
-        };
-        if composite {
-            crate::fixed_codec::Shape::of(schema, &resolved)
-        } else {
-            None
         }
+    }
+
+    fn validate_fixed_shapes(schema: &Schema) -> Result<()> {
+        if Self::active_cfg().raw_fixed_layout {
+            return Ok(());
+        }
+        for model in &schema.models {
+            for field in &model.fields {
+                let resolved = Self::resolved_type(schema, &field.field_type);
+                if Self::is_codec_composite(&resolved)
+                    && crate::fixed_codec::Shape::of(schema, &resolved).is_none()
+                {
+                    return Err(CodegenError::InvalidSchema(format!(
+                        "'{}.{}' has the fixed-width type {:?}, which has no stated encoding \
+                         (it names no struct or enum in the schema, or holds a variable-length type)",
+                        model.name, field.name, field.field_type
+                    )));
+                }
+            }
+        }
+        for def in &schema.structs {
+            for field in &def.fields {
+                if crate::fixed_codec::Shape::of(schema, &field.field_type).is_none() {
+                    return Err(CodegenError::InvalidSchema(format!(
+                        "struct member '{}.{}' has the type {:?}, which has no stated fixed-width \
+                         encoding (it names no struct or enum in the schema, or is variable-length)",
+                        def.name, field.name, field.field_type
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn codec_append_stmt(
@@ -9832,7 +9874,7 @@ mod tests {
                     },
                     Field { position: None,
                         name: "age".to_string(),
-                        field_type: FieldType::OptionalStructType("Age".to_string()),
+                        field_type: FieldType::Nullable(Box::new(FieldType::U32)),
                         auto_generate: false,
                         unique: false,
                         indexed: false,
@@ -9857,7 +9899,7 @@ mod tests {
         assert!(code.contains("pub struct User"));
         assert!(code.contains("pub id: Uuid"));
         assert!(code.contains("pub email: String"));
-        assert!(code.contains("pub age: Option<Age>"));
+        assert!(code.contains("pub age: Option<u32>"));
         assert!(code.contains("pub struct UserStorage"));
         assert!(code.contains("pub struct Database"));
         assert!(code.contains("pub user: UserStorage"));
