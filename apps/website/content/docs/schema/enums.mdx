@@ -61,8 +61,10 @@ export type Role = "Admin" | "Editor" | "Viewer";
 </Compare>
 
 - **Storage** — a fixed 1-byte `u8` discriminant (variants map to `0..N` in declaration
-  order). A nullable enum is a 2-byte `[present, disc]` column, so `None` and
-  `Some(<variant 0>)` stay distinct.
+  order). A nullable enum of up to 255 variants is also 1 byte: `0` is `None` and
+  `discriminant + 1` is `Some`, so `None` and `Some(<variant 0>)` stay distinct. A
+  256-variant enum uses every byte value, so its nullable form takes 2 bytes,
+  `[presence][discriminant]`.
 - **Rust** — a fieldless enum deriving `Ord`, `Hash`, `Serialize`, `Deserialize`, and
   more. It serializes as the **variant-name string**, so REST, TypeScript, and JSON all
   agree on `"Admin"`.

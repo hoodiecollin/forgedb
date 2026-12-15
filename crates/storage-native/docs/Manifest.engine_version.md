@@ -6,3 +6,4 @@ It is orthogonal to [`Manifest::schema_version`]: a schema mismatch means the ap
 |---|---|
 | 1 | baseline: everything written before this field existed |
 | 2 | timestamp values are stored in microseconds rather than seconds |
+| 3 | nullable fields, structs, fixed arrays and nullable members inside them use a stated little-endian encoding (a presence byte, then the payload; one byte for `bool?` and for a nullable enum of up to 255 variants) rather than the raw memory of the Rust value |

@@ -1,6 +1,7 @@
 pub mod config;
 pub mod default_fill;
 pub mod escape;
+mod fixed_codec;
 pub mod core_pkg;
 pub mod server_pkg;
 pub mod go_sdk;

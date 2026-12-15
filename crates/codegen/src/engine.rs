@@ -1,4 +1,4 @@
-use crate::rust::RustGenerator;
+use crate::rust::{LAST_RAW_LAYOUT_ENGINE_VERSION, RustGenerator};
 use crate::transform::TransformCrate;
 use crate::{GeneratedCode, Result};
 use forgedb_parser::{FieldType, Model, Schema};
@@ -20,10 +20,11 @@ impl EngineMigrationGenerator {
     pub fn generate(plan: &EngineHopPlan, crate_name: &str) -> Result<TransformCrate> {
         use crate::CodegenError;
 
-        if plan.from_engine != 1 || plan.to_engine != 2 {
+        let current = crate::rust::CURRENT_ENGINE_VERSION;
+        if plan.from_engine == 0 || plan.from_engine >= plan.to_engine || plan.to_engine > current {
             return Err(CodegenError::GenerationFailed(format!(
-                "no engine hop is defined for generation {} → {} (the only hop is 1 → 2, \
-                 timestamps seconds → microseconds)",
+                "no engine hop is defined for generation {} → {} (a hop goes forward, from \
+                 generation 1 or later to a newer one, at most {current})",
                 plan.from_engine, plan.to_engine
             )));
         }
@@ -81,7 +82,7 @@ path = "src/main.rs"
             .models
             .iter()
             .filter(|m| is_transactable(m))
-            .map(|model| Self::model_loop(plan.schema, model, &eto))
+            .map(|model| Self::model_loop(plan.schema, model, &eto, rescales_seconds(plan)))
             .collect();
 
         let junction_loops: Vec<TokenStream> = RustGenerator::valid_m2m(plan.schema)
@@ -92,9 +93,20 @@ path = "src/main.rs"
             })
             .collect();
 
+        let changes = [
+            (rescales_seconds(plan), "timestamps seconds -> microseconds"),
+            (
+                from <= LAST_RAW_LAYOUT_ENGINE_VERSION && to > LAST_RAW_LAYOUT_ENGINE_VERSION,
+                "composite fixed values raw memory -> stated encoding",
+            ),
+        ]
+        .iter()
+        .filter(|(applies, _)| *applies)
+        .map(|(_, what)| *what)
+        .collect::<Vec<_>>()
+        .join("; ");
         let usage = format!(
-            "ForgeDB engine-format migration (engine generation {from} -> {to}: \
-             timestamps seconds -> microseconds)\n\
+            "ForgeDB engine-format migration (engine generation {from} -> {to}: {changes})\n\
              usage: <this-bin> <src-data-dir> <dest-data-dir>"
         );
         let ratio = proc_macro2::Literal::i64_unsuffixed(SECONDS_TO_MICROS);
@@ -199,13 +211,18 @@ path = "src/main.rs"
         Ok(prettyplease::unparse(&file))
     }
 
-    fn model_loop(schema: &Schema, model: &Model, eto: &proc_macro2::Ident) -> TokenStream {
+    fn model_loop(
+        schema: &Schema,
+        model: &Model,
+        eto: &proc_macro2::Ident,
+        rescale: bool,
+    ) -> TokenStream {
         let field = format_ident!("{}", RustGenerator::to_snake_case(&model.name));
         let ty = format_ident!("{}", model.name);
         let model_str = model.name.as_str();
 
         let mut rescales = Vec::new();
-        for f in &model.fields {
+        for f in model.fields.iter().filter(|_| rescale) {
             let fident = format_ident!("{}", f.name);
             Self::rescale_walk(
                 schema,
@@ -325,6 +342,10 @@ path = "src/main.rs"
             _ => {}
         }
     }
+}
+
+fn rescales_seconds(plan: &EngineHopPlan) -> bool {
+    plan.from_engine == 1
 }
 
 fn is_transactable(model: &Model) -> bool {

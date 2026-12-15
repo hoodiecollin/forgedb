@@ -53,6 +53,8 @@ pub struct GenConfig {
     pub replication_log_retention: u64,
 
     pub web: bool,
+
+    pub raw_fixed_layout: bool,
 }
 
 impl Default for GenConfig {
@@ -77,6 +79,7 @@ impl GenConfig {
         metrics: true,
         allow_unknown_query_params: false,
         replication_log_retention: 0,
+        raw_fixed_layout: false,
     };
 
     pub const fn needs_utoipa(&self) -> bool {

@@ -97,6 +97,36 @@ fn every_example_generates() {
     );
 }
 
+#[test]
+#[ignore = "type-checks the generated packages of every example; run with --ignored (see `make example-compile-test`)"]
+fn every_example_compiles() {
+    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("codegen-check")
+        .join("examples");
+    let mut broken = Vec::new();
+    for (path, content) in example_schemas() {
+        let fx = Fixture::generate(CONFIG, &[("schema.forge", &content)]);
+        fx.patch_substrate();
+        let core = fx.package_name(&forgedb::naming::PackageKind::Core);
+        let server = fx.package_name(&forgedb::naming::PackageKind::Server);
+        let out = fx.cargo_in(&target, &["check", "-p", &core, "-p", &server]);
+        if !out.status.success() {
+            broken.push(format!(
+                "{}:\n{}",
+                path.display(),
+                String::from_utf8_lossy(&out.stderr)
+            ));
+        }
+    }
+    assert!(
+        broken.is_empty(),
+        "{} example(s) generate code that does not type-check against the in-tree substrate:\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
+}
+
 const WIRE_CONFIG: &str = r#"[project]
 id = "example-corpus-wire"
 isolated = true

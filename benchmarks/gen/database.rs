@@ -9,7 +9,21 @@ const WAL_CHECKPOINT_INTERVAL: u64 = 1000;
 const COMPACTION_DEAD_THRESHOLD: u64 = 1000;
 const COMPACTION_DEAD_CEILING_FACTOR: u64 = 4;
 const EXPECTED_SCHEMA_VERSION: u32 = 1;
-const EXPECTED_ENGINE_VERSION: u32 = 2;
+const EXPECTED_ENGINE_VERSION: u32 = 3;
+fn __forgedb_take<const N: usize>(__b: &[u8], __at: usize) -> [u8; N] {
+    let mut __a = [0u8; N];
+    __a.copy_from_slice(&__b[__at..__at + N]);
+    __a
+}
+#[cold]
+#[inline(never)]
+fn __forgedb_corrupt(__model: &str, __field: &str, __row: usize, __byte: u8) -> ! {
+    panic!(
+        "ForgeDB: {}.{} at row {} holds the byte {:#04x}, which is not a valid \
+                 presence, bool or enum byte; the column file is corrupt",
+        __model, __field, __row, __byte
+    )
+}
 fn __forgedb_default_ts() -> Timestamp {
     Timestamp::from_micros(0)
 }

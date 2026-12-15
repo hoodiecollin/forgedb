@@ -14,7 +14,7 @@ Version policy is [`SEMVER.md`](SEMVER.md); pre-1.0, a **minor** bump is where b
 
 ## 0.6.0
 
-Three breaks. None touches a data directory.
+Four breaks. The fourth applies to every data directory.
 
 1. **The browser target was removed** (#593). Every retired spelling fails with an error that
    names the removal.
@@ -22,6 +22,9 @@ Three breaks. None touches a data directory.
    used to pass can now get a 401.
 3. **The generated REST server refuses query parameters it does not recognise** (#508). A
    request that used to get a 200 can now get a 400.
+4. **Every data directory must be migrated with `forgedb migrate engine`** (#267). The engine
+   format generation is now 3, and a 0.6.0 app refuses to open a directory written by 0.5.x or
+   earlier until it is migrated.
 
 ### 1. The browser target was removed
 
@@ -128,6 +131,47 @@ The list, `/subscribe` and `/live-query` routes then ignore keys they do not rec
 switch covers keys only: a bad `sort`, `order`, `as_of` or `projection` value is still 400. It
 is applied when code is generated, so run `forgedb generate` and rebuild the server after
 changing it.
+
+### 4. Every data directory must be migrated (engine generation 3)
+
+Nullable fields (`T?`, `?Model`), structs and fixed arrays used to be written as the raw
+memory of the Rust value. That layout was whatever rustc chose: an `i64?` took 16 bytes, a
+`None` wrote uninitialised bytes, and a `decimal?` was in `rust_decimal`'s private field
+order. Crash recovery filled missing rows with zeros, which read back as `Some(false)` for a
+`bool?` and as a present struct for a `Point?`. 0.6.0 writes every such value in a stated
+encoding instead ([SCHEMA.md §7](SCHEMA.md#fixed-width-encoding)): a presence byte and a
+little-endian payload, one byte for `bool?` and for a nullable enum. Columns get narrower
+(`i64?` 16 → 9 bytes, a nullable enum 2 → 1) and nothing grows.
+
+The engine format generation is now **3**. A 0.6.0 app opening a directory written by 0.5.x
+(generation 2) or 0.3.x (generation 1) panics at open:
+
+```
+ForgeDB: data dir at <path>/post/manifest.json was written by engine format
+generation 2, but this binary is generation 3 — ForgeDB's on-disk format changed,
+your schema did not.  Run `forgedb migrate engine --src <dir> --dest <new-dir>`
+with the app STOPPED; do NOT open it with mismatched code.
+```
+
+As in 0.4.0, the guard compares one manifest counter, so this applies to **every** data
+directory, including one with no nullable, struct or array field.
+
+**Remedy:** with the app stopped, and with the 0.6.0 CLI:
+
+```bash
+forgedb migrate engine --src ./data --dest ./data-gen3 --schema schema.forge
+```
+
+then point the regenerated app at `./data-gen3`. `--src` is left untouched and is your
+rollback. A generation-1 directory goes to generation 3 in the same single command, with its
+timestamps rescaled from seconds to microseconds on the way. A backup archive records the
+generation it was taken at: restore it, then migrate the restored directory. An incremental
+backup on top of a base taken at another generation is refused; take a fresh full backup
+after migrating.
+
+The hop reads the old layout the way the old binary wrote it, so it assumes it is compiled by a
+Rust toolchain that lays out `Option<T>` and structs the same way as the one that built your
+0.5.x app. The hop does not check this.
 
 ---
 

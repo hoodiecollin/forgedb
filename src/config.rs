@@ -255,6 +255,7 @@ impl ForgeConfig {
                 .runtime
                 .replication_log_retention
                 .unwrap_or(d.replication_log_retention),
+            raw_fixed_layout: d.raw_fixed_layout,
         })
     }
 }
@@ -443,6 +444,7 @@ allow_unknown_query_params = true
                 allow_unknown_query_params: true,
                 replication_log_retention: 4096,
                 web: true,
+                raw_fixed_layout: false,
             }
         );
     }

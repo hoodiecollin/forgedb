@@ -152,7 +152,8 @@ forgedb migrate run   --from 1 --to 2 --schema schema.forge \
 ### Enum and struct definitions are part of the diff
 
 An `enum` variant is stored as a **1-byte discriminant keyed by declaration order**, and an
-inline `struct` is `#[repr(C)]` with every field's offset a function of the whole declaration.
+inline `struct` is stored as its fields' encodings in declaration order with no padding, so every
+field's offset is a function of the whole declaration.
 Neither carries a name on disk. So an edit to a *definition* moves what the already-written
 bytes MEAN, while changing no byte and no field's declared type — and the reference that names
 it (`status: Status`) does not move either.
@@ -281,7 +282,7 @@ nothing.
 
 ```bash
 # with the app STOPPED
-forgedb migrate engine --src ./data --dest ./data-gen2 --schema schema.forge
+forgedb migrate engine --src ./data --dest ./data-gen3 --schema schema.forge
 ```
 
 - `--dest` **must not already exist** (or must be empty) — it is materialized, not written into.
@@ -290,6 +291,14 @@ forgedb migrate engine --src ./data --dest ./data-gen2 --schema schema.forge
   there as part of the command — the same place, and the same shared `target/`, as the lineage
   transformer. Generated, not schema-blind, on purpose: a nullable, arrayed, or struct-nested
   timestamp is an opaque fixed-byte blob no schema-agnostic column pass can find.
+- **Any older generation goes to the current one in one copy.** The crate embeds two generated
+  modules of your schema: one that reads the source generation's layout and one that writes the
+  current layout. Each row is read through the first, converted, and inserted through the second,
+  so a generation-1 directory reaches generation 3 with one command, not two.
+- Generations 1 and 2 stored composite fixed values as the raw memory of the Rust value. The hop
+  reads them that way, so it assumes it is compiled by a rustc that lays out `Option<T>` and
+  structs the way the one that wrote the data did. The raw-layout reader is kept until 1.0 and
+  exists only in hop crates.
 - Already at the current generation → no-op. Stamped *newer* than your CLI → refused, telling you
   to upgrade the CLI rather than migrate backwards.
 
@@ -300,6 +309,7 @@ cannot both claim the same number:
 |---|---|
 | 1 | baseline — every dir written before the counter existed |
 | 2 | timestamp values are microseconds, not seconds (#254, v0.4.0) |
+| 3 | nullable fields, structs and fixed arrays use the stated encoding in [SCHEMA.md §7](SCHEMA.md#fixed-width-encoding), not the raw memory of the Rust value (#267, v0.6.0) |
 
 The guard compares one integer and has no opinion about your schema, so **every** dir at an older
 generation is refused — including one whose models contain no `timestamp` at all. Per-release

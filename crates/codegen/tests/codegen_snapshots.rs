@@ -39,7 +39,7 @@ fn simple_user_schema() -> Schema {
                 },
                 Field { position: None,
                     name: "age".to_string(),
-                    field_type: FieldType::OptionalStructType("u32".to_string()),
+                    field_type: FieldType::Nullable(Box::new(FieldType::U32)),
                     auto_generate: false,
                     unique: false,
                     indexed: false,
@@ -3305,6 +3305,7 @@ Author {
         allow_unknown_query_params: false,
         replication_log_retention: 0,
         web: true,
+        raw_fixed_layout: false,
     };
     let custom = RustGenerator::generate_with_config(&schema, 1, cfg).unwrap().code;
     let c = flatten(&custom);
@@ -4724,8 +4725,9 @@ Product {
         "decimal occupies a fixed column"
     );
     assert!(
-        code.contains("std::mem::size_of::<Option<rust_decimal::Decimal>>()"),
-        "nullable decimal sizes as Option<Decimal>"
+        code.contains("rust_decimal::Decimal::deserialize(__forgedb_take::<16>(__fx, 1))")
+            && code.contains(".copy_from_slice(&(__fx_x0).serialize())"),
+        "nullable decimal is a presence byte and Decimal::serialize(), not the private field order"
     );
 
     assert!(code.contains("price_index"), "^decimal is indexed");
@@ -4808,12 +4810,12 @@ Order {
         "non-null enum reads its discriminant back via __from_u8"
     );
     assert!(
-        code.contains("Some(v) => [1u8, v.__to_u8()]"),
-        "nullable enum encodes a presence tag + discriminant"
+        code.contains("Some(__fx_x0) => __fx_x0.__to_u8() + 1"),
+        "a nullable enum of up to 255 variants is one byte: 0 for None, discriminant + 1"
     );
     assert!(
-        code.contains("Some(OrderStatus::__from_u8(bytes[1]))"),
-        "nullable enum decodes present values via __from_u8"
+        code.contains("OrderStatus::__try_from_u8(__fx_b0 - 1)"),
+        "nullable enum decodes the byte minus one, refusing an out-of-range value"
     );
 
     assert!(code.contains("status_index"), "^enum field is indexed");
@@ -7445,8 +7447,12 @@ Comment {
     );
     assert!(code.contains("append_uuid"), "FK write path keeps `append_uuid`");
     assert!(
-        code.contains("size_of::<Option<Uuid>>()"),
-        "the optional FK keeps `Option<Uuid>` sizing"
+        code.contains("comment/fixed/uuid_2.bin\"), 17usize)"),
+        "the optional FK is a presence byte and a 16-byte uuid, under the `uuid` label"
+    );
+    assert!(
+        code.contains("Uuid::from_bytes(__forgedb_take::<16>(__fx, 1))"),
+        "the optional FK decodes the uuid after its presence byte"
     );
 }
 
@@ -7984,9 +7990,9 @@ fn test_engine_generation_bakes_one_schema_two_generations() {
 }
 
 #[test]
-fn test_engine_generation_refuses_an_unknown_hop() {
+fn test_engine_generation_refuses_a_backward_or_unknown_hop() {
     let schema = engine_hop_schema();
-    for (from, to) in [(2u32, 3u32), (1, 3), (2, 1)] {
+    for (from, to) in [(2u32, 1u32), (3, 4), (3, 3), (0, 3)] {
         let plan = EngineHopPlan {
             schema: &schema,
             schema_version: 1,
@@ -7995,11 +8001,67 @@ fn test_engine_generation_refuses_an_unknown_hop() {
         };
         let err = match EngineMigrationGenerator::generate(&plan, "x") {
             Err(e) => e,
-            Ok(_) => panic!("only 1 -> 2 exists, but {from} -> {to} generated"),
+            Ok(_) => panic!("{from} -> {to} is not a forward hop to a known generation, but it generated"),
         };
         assert!(
-            err.to_string().contains("the only hop is 1 → 2"),
-            "and it says which hop DOES exist: {err}"
+            err.to_string().contains("a hop goes forward") && err.to_string().contains("at most 3"),
+            "and it says which hops exist: {err}"
+        );
+    }
+}
+
+#[test]
+fn test_a_composite_type_without_a_stated_encoding_is_a_codegen_error_not_the_raw_path() {
+    let mut schema = parse_forge("Item {\n  id: +uuid\n  size: u32?\n}\n");
+    schema.models[0].fields[1].field_type = FieldType::OptionalStructType("Missing".to_string());
+    let err = RustGenerator::generate(&schema)
+        .expect_err("a ?Missing field with no struct Missing must not fall back to raw memory");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("'Item.size'") && msg.contains("no stated encoding"),
+        "the error names the field and the reason: {msg}"
+    );
+
+    let array = parse_forge("Note {\n  id: +uuid\n  tags: [string; 3]\n}\n");
+    let msg = RustGenerator::generate(&array)
+        .expect_err("[string; 3] has no fixed-width encoding")
+        .to_string();
+    assert!(msg.contains("'Note.tags'"), "the error names the field: {msg}");
+
+    let raw = RustGenerator::generate_with_config_and_engine(&schema, 1, 2, GenConfig::DEFAULT);
+    assert!(
+        raw.is_ok(),
+        "generation 2 hop modules keep the raw reader, so the check applies only from generation 3"
+    );
+}
+
+#[test]
+fn test_engine_generation_reads_the_raw_layout_and_writes_the_stated_one() {
+    let schema = engine_hop_schema();
+    for from in [1u32, 2] {
+        let plan = EngineHopPlan {
+            schema: &schema,
+            schema_version: 1,
+            from_engine: from,
+            to_engine: 3,
+        };
+        let out = EngineMigrationGenerator::generate(&plan, "x").unwrap();
+        let source = |rel: &str| &out.sources.iter().find(|(p, _)| p == rel).expect(rel).1;
+        let old = source(&format!("src/e{from}.rs"));
+        let new = source("src/e3.rs");
+        let main = source("src/main.rs");
+        assert!(
+            old.contains("read_unaligned"),
+            "e{from} reads composite values as the raw memory generation {from} wrote"
+        );
+        assert!(
+            new.contains("__forgedb_decode") && new.contains("__FORGEDB_WIDTH"),
+            "e3 writes the stated encoding"
+        );
+        assert_eq!(
+            main.contains("__rescale(__row.taken_at"),
+            from == 1,
+            "only a generation-1 source has timestamps in seconds: {main}"
         );
     }
 }
@@ -8831,7 +8893,7 @@ Note {
   status: Status
   at: timestamp
   origin: Point
-  tags: [string; 3]
+  tags: [u32; 3]
 }
 "#,
     )
