@@ -82,12 +82,15 @@ It is not a substitute for the JWT guard, which proves *who* is calling rather t
 *which page* is calling — a token-bearing page on a hostile origin passes auth.
 
 **JWT tenant guard** (verify-only — ForgeDB verifies tokens your IdP issues, it
-never issues them). Enabled when `FORGEDB_JWT_PUBKEY` is set:
+never issues them). Enabled when `FORGEDB_JWT_PUBKEY` or `FORGEDB_JWKS_URL` is set; if
+both are set, the static PEM key is used:
 
 | Var | Default | Purpose |
 |---|---|---|
 | `FORGEDB_JWT_PUBKEY` | *(unset)* | path to the IdP's PEM public (verification) key |
-| `FORGEDB_JWT_ALG` | `RS256` | signature algorithm (asymmetric only) |
+| `FORGEDB_JWKS_URL` | *(unset)* | JWKS endpoint; fetched at startup, and the server refuses to start if the fetch fails |
+| `FORGEDB_JWKS_REFRESH_SECS` | `300` | seconds between JWKS re-fetches for key rotation; a failed refresh keeps the current keys; `0` never refreshes |
+| `FORGEDB_JWT_ALGS` | `RS256` | comma-separated allowed signature algorithms (asymmetric only); a static PEM key is read as the first one; the singular `FORGEDB_JWT_ALG` is still read when this is unset |
 | `FORGEDB_JWT_ISSUER` | *(unset)* | expected `iss`; a token without `iss` is rejected |
 | `FORGEDB_JWT_AUDIENCE` | *(unset)* | expected `aud`; a token without `aud` is rejected |
 | `FORGEDB_JWT_ALLOW_MISSING_ISSUER` | `false` | `true` accepts a token with no `iss` |
