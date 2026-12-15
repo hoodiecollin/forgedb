@@ -17,7 +17,9 @@ struct BufferedGather {
     values: Vec<TokenStream>,
 }
 
-pub const CURRENT_ENGINE_VERSION: u32 = 2;
+pub const CURRENT_ENGINE_VERSION: u32 = 3;
+
+pub const LAST_RAW_LAYOUT_ENGINE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum BoundLiteral {
@@ -94,6 +96,10 @@ impl RustGenerator {
         engine_version: u32,
         config: GenConfig,
     ) -> Result<GeneratedCode> {
+        let config = GenConfig {
+            raw_fixed_layout: engine_version <= LAST_RAW_LAYOUT_ENGINE_VERSION,
+            ..config
+        };
         ACTIVE_CONFIG.with(|c| c.set(config));
         let code = Self::generate_code(schema, schema_version, engine_version)?;
 
@@ -282,6 +288,8 @@ impl RustGenerator {
             const EXPECTED_SCHEMA_VERSION: u32 = #__expected_schema_version;
             const EXPECTED_ENGINE_VERSION: u32 = #__expected_engine_version;
         });
+
+        tokens.extend(crate::fixed_codec::module_helpers());
 
         tokens.extend(quote! {
             fn __forgedb_default_ts() -> Timestamp {
@@ -1515,12 +1523,19 @@ impl RustGenerator {
             .collect();
 
         let to_schema_derive = Self::to_schema_derive();
+        let codec = if Self::active_cfg().raw_fixed_layout {
+            quote! {}
+        } else {
+            crate::fixed_codec::struct_impl(schema, struct_def)
+        };
         quote! {
             #[repr(C)]
             #[derive(Debug, Clone, PartialEq, Serialize, Deserialize #to_schema_derive)]
             pub struct #struct_name {
                 #(#fields),*
             }
+
+            #codec
         }
     }
 
@@ -1567,6 +1582,11 @@ impl RustGenerator {
             .collect();
 
         let name_str = &enum_def.name;
+        let try_rest = if enum_def.variants.len() > usize::from(u8::MAX) {
+            quote! {}
+        } else {
+            quote! { _ => return None, }
+        };
 
         let to_schema_derive = Self::to_schema_derive();
         Ok(quote! {
@@ -1596,6 +1616,13 @@ impl RustGenerator {
                             #name_str, other
                         ),
                     }
+                }
+
+                fn __try_from_u8(__b: u8) -> Option<#enum_name> {
+                    Some(match __b {
+                        #(#from_arms,)*
+                        #try_rest
+                    })
                 }
             }
         })
@@ -2997,11 +3024,101 @@ impl RustGenerator {
         }
     }
 
+    fn codec_shape(
+        schema: &Schema,
+        field_type: &forgedb_parser::FieldType,
+    ) -> Option<crate::fixed_codec::Shape> {
+        use forgedb_parser::FieldType;
+        if Self::active_cfg().raw_fixed_layout {
+            return None;
+        }
+        let resolved = Self::resolved_type(schema, field_type);
+        let composite = match &resolved {
+            FieldType::Bytes(_)
+            | FieldType::FixedArray(_, _)
+            | FieldType::StructType(_)
+            | FieldType::OptionalStructType(_) => true,
+            FieldType::Nullable(inner) => !matches!(
+                **inner,
+                FieldType::String | FieldType::StringN { .. } | FieldType::Json
+            ),
+            _ => false,
+        };
+        if composite {
+            crate::fixed_codec::Shape::of(schema, &resolved)
+        } else {
+            None
+        }
+    }
+
+    fn codec_append_stmt(
+        schema: &Schema,
+        shape: &crate::fixed_codec::Shape,
+        field: &forgedb_parser::Field,
+    ) -> TokenStream {
+        let field_name = format_ident!("{}", field.name);
+        let col = format_ident!("{}_col", field.name);
+        let width = shape.width(schema);
+        let buf = format_ident!("__fx");
+        let encode = shape.encode(
+            schema,
+            &quote! { &record.#field_name },
+            &buf,
+            &crate::fixed_codec::Offset::zero(),
+            0,
+        );
+        quote! {
+            {
+                let mut __fx = [0u8; #width];
+                #encode
+                self.#col.append_bytes(&__fx)
+                    .expect("Failed to append to column");
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn codec_read_stmt(
+        schema: &Schema,
+        shape: &crate::fixed_codec::Shape,
+        model_name: &str,
+        field: &forgedb_parser::Field,
+        receiver: &TokenStream,
+        row_index: &TokenStream,
+        row_label: &TokenStream,
+    ) -> (proc_macro2::Ident, TokenStream) {
+        let col = format_ident!("{}_col", field.name);
+        let value = format_ident!("{}_value", field.name);
+        let ty = shape.rust_type();
+        let bytes = format_ident!("__fx");
+        let field_name = &field.name;
+        let ctx = crate::fixed_codec::DecodeCtx {
+            model: quote! { #model_name },
+            field: quote! { #field_name },
+            row: quote! { #row_label },
+            member: None,
+        };
+        let decode = shape.decode(schema, &bytes, &crate::fixed_codec::Offset::zero(), &ctx, 0);
+        let stmt = quote! {
+            let #value: #ty = {
+                let __fx_raw = #receiver.#col.read_bytes(#row_index)
+                    .expect("Failed to read from column");
+                let __fx: &[u8] = &__fx_raw;
+                #decode
+            };
+        };
+        (value, stmt)
+    }
+
     fn column_value_size_expr(
         schema: &Schema,
         field_type: &forgedb_parser::FieldType,
         utf8: bool,
     ) -> TokenStream {
+        if let Some(shape) = Self::codec_shape(schema, field_type) {
+            let width = shape.width(schema);
+            return quote! { #width };
+        }
         let field_type = &Self::resolved_type(schema, field_type);
         match field_type {
             forgedb_parser::FieldType::StringN { chars, exact } => {
@@ -3257,7 +3374,9 @@ impl RustGenerator {
             let field_name = format_ident!("{}", field.name);
             let field_col_name = format_ident!("{}_col", field.name);
 
-            if Self::is_json_type(&field.field_type) {
+            if let Some(shape) = Self::codec_shape(schema, &field.field_type) {
+                append_statements.push(Self::codec_append_stmt(schema, &shape, field));
+            } else if Self::is_json_type(&field.field_type) {
                 if field.is_nullable() {
                     append_statements.push(quote! {
                         {
@@ -3617,7 +3736,16 @@ impl RustGenerator {
                 out.push((col, Self::backfill_append_of(schema, field, &fill)));
                 continue;
             }
-            if Self::is_json_type(&field.field_type) {
+            if let Some(shape) = Self::codec_shape(schema, &field.field_type) {
+                let width = shape.width(schema);
+                out.push((
+                    col.clone(),
+                    quote! {
+                        self.#col.append_bytes(&[0u8; #width])
+                            .expect("Failed to backfill column");
+                    },
+                ));
+            } else if Self::is_json_type(&field.field_type) {
                 let one = if field.is_nullable() {
                     quote! {
                         self.#col.append_tagged(0u8, "")
@@ -4825,18 +4953,25 @@ impl RustGenerator {
         m
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn field_read_stmt(
         schema: &Schema,
+        model_name: &str,
         field: &forgedb_parser::Field,
         receiver: &TokenStream,
         row_index: &TokenStream,
+        row_label: &TokenStream,
         borrowed: bool,
         as_key: bool,
     ) -> Option<(proc_macro2::Ident, TokenStream)> {
         let field_col_name = format_ident!("{}_col", field.name);
         let field_value_name = format_ident!("{}_value", field.name);
 
-        if Self::is_enum_type(&field.field_type) {
+        if let Some(shape) = Self::codec_shape(schema, &field.field_type) {
+            Some(Self::codec_read_stmt(
+                schema, &shape, model_name, field, receiver, row_index, row_label,
+            ))
+        } else if Self::is_enum_type(&field.field_type) {
             let enum_ident = Self::enum_type_ident(&field.field_type)
                 .expect("enum field has an enum type");
             let stmt = if field.is_nullable() {
@@ -5509,6 +5644,7 @@ impl RustGenerator {
         let buf_holder = format_ident!("__{}ScanBufs", model.name);
         let with_scan_method = Self::generate_scan_scope_method(
             schema,
+            &model.name,
             &scan_ref_ident,
             &buf_holder,
             &scan_fields,
@@ -5676,6 +5812,7 @@ impl RustGenerator {
     #[allow(clippy::too_many_arguments)]
     fn buffered_gather_pieces(
         schema: &Schema,
+        model_name: &str,
         fields: &[&forgedb_parser::Field],
         recv: &TokenStream,
         rows: &TokenStream,
@@ -5707,7 +5844,16 @@ impl RustGenerator {
             let as_key = Some(field.name.as_str()) == key_name;
             match (
                 buffered_ty,
-                Self::field_read_stmt(schema, field, recv, slot, borrowed, as_key),
+                Self::field_read_stmt(
+                    schema,
+                    model_name,
+                    field,
+                    recv,
+                    slot,
+                    &quote! { #rows[#slot] },
+                    borrowed,
+                    as_key,
+                ),
             ) {
                 (Some(ty), Some((value_ident, stmt))) => {
                     out.decls.push(quote! { #col_ident: #ty });
@@ -5765,6 +5911,7 @@ impl RustGenerator {
 
         let scan = Self::buffered_gather_pieces(
             schema,
+            &model.name,
             scan_fields,
             &quote! { __bufs },
             &quote! { __rows },
@@ -5790,6 +5937,7 @@ impl RustGenerator {
             .collect();
         let page = Self::buffered_gather_pieces(
             schema,
+            &model.name,
             &page_only,
             &quote! { __page_bufs },
             &quote! { __page_rows },
@@ -5908,6 +6056,7 @@ impl RustGenerator {
         let all_fields: Vec<&forgedb_parser::Field> = model.fields.iter().collect();
         let gather = Self::buffered_gather_pieces(
             schema,
+            &model.name,
             &all_fields,
             &quote! { __bufs },
             &quote! { __rows[__start..__end] },
@@ -5962,6 +6111,7 @@ impl RustGenerator {
 
     fn generate_scan_scope_method(
         schema: &Schema,
+        model_name: &str,
         ref_ident: &proc_macro2::Ident,
         holder: &proc_macro2::Ident,
         fields: &[&forgedb_parser::Field],
@@ -5970,6 +6120,7 @@ impl RustGenerator {
     ) -> TokenStream {
         let gathered = Self::buffered_gather_pieces(
             schema,
+            model_name,
             fields,
             &quote! { __bufs },
             &quote! { __rows },
@@ -6027,6 +6178,7 @@ impl RustGenerator {
 
     fn generate_buffered_scan_method(
         schema: &Schema,
+        model_name: &str,
         struct_ident: &proc_macro2::Ident,
         method: &proc_macro2::Ident,
         holder: &proc_macro2::Ident,
@@ -6035,6 +6187,7 @@ impl RustGenerator {
     ) -> TokenStream {
         let gathered = Self::buffered_gather_pieces(
             schema,
+            model_name,
             fields,
             &quote! { __bufs },
             &quote! { __rows },
@@ -6240,13 +6393,14 @@ impl RustGenerator {
             let all_at_name = format_ident!("all_{}_at", proj.name);
 
             let read_body =
-                Self::generate_row_read_body(schema, &proj_ident, &fields, Self::identity_field_name(model));
+                Self::generate_row_read_body(schema, &model.name, &proj_ident, &fields, Self::identity_field_name(model));
 
             let proj_holder =
                 format_ident!("__{}{}ScanBufs", model.name, Self::projection_pascal(&proj.name));
             let all_method =
                 Self::generate_buffered_scan_method(
                     schema,
+                    &model.name,
                     &proj_ident,
                     &all_name,
                     &proj_holder,
@@ -6301,6 +6455,7 @@ impl RustGenerator {
 
     fn generate_row_read_body(
         schema: &Schema,
+        model_name: &str,
         struct_ident: &proc_macro2::Ident,
         fields: &[&forgedb_parser::Field],
         key_name: Option<&str>,
@@ -6312,7 +6467,7 @@ impl RustGenerator {
 
         for field in fields {
             let field_name = format_ident!("{}", field.name);
-            match Self::field_read_stmt(schema, field, &recv, &row, false, Some(field.name.as_str()) == key_name) {
+            match Self::field_read_stmt(schema, model_name, field, &recv, &row, &row, false, Some(field.name.as_str()) == key_name) {
                 Some((value_ident, stmt)) => {
                     read_statements.push(stmt);
                     field_values.push(quote! { #field_name: #value_ident });
@@ -6340,7 +6495,7 @@ impl RustGenerator {
     fn generate_read_at_logic(schema: &Schema, model: &forgedb_parser::Model) -> TokenStream {
         let model_name = format_ident!("{}", model.name);
         let fields: Vec<&forgedb_parser::Field> = model.fields.iter().collect();
-        Self::generate_row_read_body(schema, &model_name, &fields, Self::identity_field_name(model))
+        Self::generate_row_read_body(schema, &model.name, &model_name, &fields, Self::identity_field_name(model))
     }
 
     fn stored_type_tokens(
@@ -6735,7 +6890,7 @@ impl RustGenerator {
                 let field_reads: Vec<_> = read_fields
                     .iter()
                     .filter_map(|f| {
-                        Self::field_read_stmt(schema, f, recv, &row_tok, false, false).map(|(_, stmt)| stmt)
+                        Self::field_read_stmt(schema, &model.name, f, recv, &row_tok, &row_tok, false, false).map(|(_, stmt)| stmt)
                     })
                     .collect();
 

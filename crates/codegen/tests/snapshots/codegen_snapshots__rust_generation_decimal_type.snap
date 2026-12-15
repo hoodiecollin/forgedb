@@ -13,7 +13,21 @@ const WAL_CHECKPOINT_INTERVAL: u64 = 1000;
 const COMPACTION_DEAD_THRESHOLD: u64 = 1000;
 const COMPACTION_DEAD_CEILING_FACTOR: u64 = 4;
 const EXPECTED_SCHEMA_VERSION: u32 = 1;
-const EXPECTED_ENGINE_VERSION: u32 = 2;
+const EXPECTED_ENGINE_VERSION: u32 = 3;
+fn __forgedb_take<const N: usize>(__b: &[u8], __at: usize) -> [u8; N] {
+    let mut __a = [0u8; N];
+    __a.copy_from_slice(&__b[__at..__at + N]);
+    __a
+}
+#[cold]
+#[inline(never)]
+fn __forgedb_corrupt(__model: &str, __field: &str, __row: usize, __byte: u8) -> ! {
+    panic!(
+        "ForgeDB: {}.{} at row {} holds the byte {:#04x}, which is not a valid \
+                 presence, bool or enum byte; the column file is corrupt",
+        __model, __field, __row, __byte
+    )
+}
 fn __forgedb_default_ts() -> Timestamp {
     Timestamp::from_micros(0)
 }
@@ -213,7 +227,7 @@ impl ProductStorage {
                 .expect("Failed to create fixed column"),
             discount_col: FixedColumn::new(
                     root.join("product/fixed/decimal_2.bin"),
-                    std::mem::size_of::<Option<rust_decimal::Decimal>>(),
+                    17usize,
                 )
                 .expect("Failed to create fixed column"),
             price_index: std::sync::Arc::new(std::collections::HashMap::new()),
@@ -303,7 +317,7 @@ impl ProductStorage {
                 .expect("Failed to create fixed column"),
             discount_col: FixedColumn::new(
                     root.join("product/fixed/decimal_2.bin"),
-                    std::mem::size_of::<Option<rust_decimal::Decimal>>(),
+                    17usize,
                 )
                 .expect("Failed to create fixed column"),
             price_index: std::sync::Arc::new(std::collections::HashMap::new()),
@@ -342,11 +356,9 @@ impl ProductStorage {
             value_size : 16usize, kind : forgedb_storage::ColumnKind::Fixed,
             relative_path : "fixed/decimal_1.bin".to_string(), },
             forgedb_storage::ColumnMetadata { name : "discount".to_string(), column_type
-            : forgedb_storage::ColumnType::FixedBytes(std::mem::size_of:: < Option <
-            rust_decimal::Decimal >> ()), column_index : 2usize, value_size :
-            std::mem::size_of:: < Option < rust_decimal::Decimal >> (), kind :
-            forgedb_storage::ColumnKind::Fixed, relative_path : "fixed/decimal_2.bin"
-            .to_string(), }
+            : forgedb_storage::ColumnType::FixedBytes(17usize), column_index : 2usize,
+            value_size : 17usize, kind : forgedb_storage::ColumnKind::Fixed,
+            relative_path : "fixed/decimal_2.bin".to_string(), }
         ];
         let __manifest_abs = root.join("product/manifest.json");
         let __compaction_epoch = forgedb_storage::Manifest::load_from(&__manifest_abs)
@@ -416,13 +428,12 @@ impl ProductStorage {
             .append_uuid(record.price.serialize())
             .expect("Failed to append to column");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.discount as *const _ as *const u8,
-                    std::mem::size_of_val(&record.discount),
-                )
-            };
-            self.discount_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 17usize];
+            if let Some(__fx_x0) = &record.discount {
+                __fx[0] = 1u8;
+                __fx[1..17].copy_from_slice(&(__fx_x0).serialize());
+            }
+            self.discount_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -505,13 +516,12 @@ impl ProductStorage {
             .append_uuid(record.price.serialize())
             .expect("Failed to append to column");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.discount as *const _ as *const u8,
-                    std::mem::size_of_val(&record.discount),
-                )
-            };
-            self.discount_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 17usize];
+            if let Some(__fx_x0) = &record.discount {
+                __fx[0] = 1u8;
+                __fx[1..17].copy_from_slice(&(__fx_x0).serialize());
+            }
+            self.discount_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -640,13 +650,12 @@ impl ProductStorage {
             .append_uuid(record.price.serialize())
             .expect("Failed to append to column");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.discount as *const _ as *const u8,
-                    std::mem::size_of_val(&record.discount),
-                )
-            };
-            self.discount_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 17usize];
+            if let Some(__fx_x0) = &record.discount {
+                __fx[0] = 1u8;
+                __fx[1..17].copy_from_slice(&(__fx_x0).serialize());
+            }
+            self.discount_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(true).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -771,11 +780,7 @@ impl ProductStorage {
         }
         while self.discount_col.len() < __anchor {
             self.discount_col
-                .append_bytes(
-                    &vec![
-                        0u8; std::mem::size_of:: < Option < rust_decimal::Decimal >> ()
-                    ],
-                )
+                .append_bytes(&[0u8; 17usize])
                 .expect("Failed to backfill column");
         }
         self.id_col
@@ -815,14 +820,13 @@ impl ProductStorage {
                     .append_uuid(record.price.serialize())
                     .expect("Failed to append to column");
                 {
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(
-                            &record.discount as *const _ as *const u8,
-                            std::mem::size_of_val(&record.discount),
-                        )
-                    };
+                    let mut __fx = [0u8; 17usize];
+                    if let Some(__fx_x0) = &record.discount {
+                        __fx[0] = 1u8;
+                        __fx[1..17].copy_from_slice(&(__fx_x0).serialize());
+                    }
                     self.discount_col
-                        .append_bytes(bytes)
+                        .append_bytes(&__fx)
                         .expect("Failed to append to column");
                 }
                 self.tombstones
@@ -1112,13 +1116,12 @@ impl ProductStorage {
             .append_uuid(record.price.serialize())
             .expect("Failed to append to column");
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.discount as *const _ as *const u8,
-                    std::mem::size_of_val(&record.discount),
-                )
-            };
-            self.discount_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 17usize];
+            if let Some(__fx_x0) = &record.discount {
+                __fx[0] = 1u8;
+                __fx[1..17].copy_from_slice(&(__fx_x0).serialize());
+            }
+            self.discount_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(deleted).expect("Failed to append tombstone");
         self.row_count += 1;
@@ -1153,14 +1156,19 @@ impl ProductStorage {
             rust_decimal::Decimal::deserialize(bytes)
         };
         let discount_value: Option<rust_decimal::Decimal> = {
-            let bytes = self
+            let __fx_raw = self
                 .discount_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            unsafe {
-                std::ptr::read_unaligned(
-                    bytes.as_ptr() as *const Option<rust_decimal::Decimal>,
-                )
+            let __fx: &[u8] = &__fx_raw;
+            match __fx[0] {
+                0u8 => None,
+                1u8 => {
+                    Some(
+                        rust_decimal::Decimal::deserialize(__forgedb_take::<16>(__fx, 1)),
+                    )
+                }
+                __fx_b0 => __forgedb_corrupt("Product", "discount", row_index, __fx_b0),
             }
         };
         Some(Product {
@@ -1388,14 +1396,23 @@ impl ProductStorage {
                 rust_decimal::Decimal::deserialize(bytes)
             };
             let discount_value: Option<rust_decimal::Decimal> = {
-                let bytes = __bufs
+                let __fx_raw = __bufs
                     .discount_col
                     .read_bytes(__slot)
                     .expect("Failed to read from column");
-                unsafe {
-                    std::ptr::read_unaligned(
-                        bytes.as_ptr() as *const Option<rust_decimal::Decimal>,
-                    )
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    1u8 => {
+                        Some(
+                            rust_decimal::Decimal::deserialize(
+                                __forgedb_take::<16>(__fx, 1),
+                            ),
+                        )
+                    }
+                    __fx_b0 => {
+                        __forgedb_corrupt("Product", "discount", __rows[__slot], __fx_b0)
+                    }
                 }
             };
             let __row_ref = ProductScanRef {
@@ -1471,14 +1488,23 @@ impl ProductStorage {
                 rust_decimal::Decimal::deserialize(bytes)
             };
             let discount_value: Option<rust_decimal::Decimal> = {
-                let bytes = __bufs
+                let __fx_raw = __bufs
                     .discount_col
                     .read_bytes(__slot)
                     .expect("Failed to read from column");
-                unsafe {
-                    std::ptr::read_unaligned(
-                        bytes.as_ptr() as *const Option<rust_decimal::Decimal>,
-                    )
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    1u8 => {
+                        Some(
+                            rust_decimal::Decimal::deserialize(
+                                __forgedb_take::<16>(__fx, 1),
+                            ),
+                        )
+                    }
+                    __fx_b0 => {
+                        __forgedb_corrupt("Product", "discount", __rows[__slot], __fx_b0)
+                    }
                 }
             };
             let __row_ref = ProductScanRef {
@@ -1569,14 +1595,28 @@ impl ProductStorage {
                 rust_decimal::Decimal::deserialize(bytes)
             };
             let discount_value: Option<rust_decimal::Decimal> = {
-                let bytes = __bufs
+                let __fx_raw = __bufs
                     .discount_col
                     .read_bytes(__pslot)
                     .expect("Failed to read from column");
-                unsafe {
-                    std::ptr::read_unaligned(
-                        bytes.as_ptr() as *const Option<rust_decimal::Decimal>,
-                    )
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    1u8 => {
+                        Some(
+                            rust_decimal::Decimal::deserialize(
+                                __forgedb_take::<16>(__fx, 1),
+                            ),
+                        )
+                    }
+                    __fx_b0 => {
+                        __forgedb_corrupt(
+                            "Product",
+                            "discount",
+                            __rows[__start..__end][__pslot],
+                            __fx_b0,
+                        )
+                    }
                 }
             };
             __views
@@ -1661,14 +1701,19 @@ impl ProductStorageReader {
             rust_decimal::Decimal::deserialize(bytes)
         };
         let discount_value: Option<rust_decimal::Decimal> = {
-            let bytes = self
+            let __fx_raw = self
                 .discount_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            unsafe {
-                std::ptr::read_unaligned(
-                    bytes.as_ptr() as *const Option<rust_decimal::Decimal>,
-                )
+            let __fx: &[u8] = &__fx_raw;
+            match __fx[0] {
+                0u8 => None,
+                1u8 => {
+                    Some(
+                        rust_decimal::Decimal::deserialize(__forgedb_take::<16>(__fx, 1)),
+                    )
+                }
+                __fx_b0 => __forgedb_corrupt("Product", "discount", row_index, __fx_b0),
             }
         };
         Some(Product {
