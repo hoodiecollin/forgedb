@@ -577,10 +577,10 @@ field: [type; count]
 ```
 
 **Rules:**
-- Inner type can be primitive (`u32`, `string`, etc.) or struct name
+- Inner type must be fixed-width: a numeric, `bool`, `uuid`, `timestamp`, `decimal`, `bytes(N)`, an enum, a struct, another fixed array, or a nullable one of these
 - Count must be numeric literal
 - Parsed as `FieldType::FixedArray(Box<FieldType>, usize)` (`crates/parser/src/ast.rs:55`)
-- **Must be fixed-size types** (can't use in variable-length types like `string` inside arrays in structs) (`crates/parser/src/ast.rs:169-176`)
+- `string`, `string(N)` and `json` elements are refused: `forgedb generate` fails with an error naming the field
 
 **Example:**
 ```
