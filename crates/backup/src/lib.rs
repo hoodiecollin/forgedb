@@ -281,6 +281,11 @@ pub fn create_incremental(
         .iter()
         .map(|m| (m.dir.as_str(), m.compaction_epoch))
         .collect();
+    let base_engine: BTreeMap<&str, u32> = base
+        .models
+        .iter()
+        .map(|m| (m.dir.as_str(), m.engine_version))
+        .collect();
     let base_rows: BTreeMap<&str, usize> =
         base.models.iter().map(|m| (m.dir.as_str(), m.row_count)).collect();
     let base_file_len: BTreeMap<&str, u64> =
@@ -297,6 +302,14 @@ pub fn create_incremental(
             return Err(BackupError::Layout(format!(
                 "{dir_name}: compaction epoch changed since the base ({be} → {}); the append-only byte chain is broken — take a fresh full backup instead of an incremental",
                 meta.compaction_epoch
+            )));
+        }
+        if let Some(&be) = base_engine.get(dir_name.as_str())
+            && be != meta.engine_version
+        {
+            return Err(BackupError::Layout(format!(
+                "{dir_name}: engine generation changed since the base ({be} → {}); the base's bytes are in another on-disk format, so a delta cannot extend them — take a fresh full backup",
+                meta.engine_version
             )));
         }
         if let Some(&br) = base_rows.get(dir_name.as_str())

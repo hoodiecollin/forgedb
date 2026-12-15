@@ -250,6 +250,37 @@ fn incremental_refused_when_epoch_bumped() {
     assert!(!delta.exists(), "no delta archive is written on refusal");
 }
 
+// REGRESSION(#267): an incremental on top of a base of another engine generation was accepted.
+#[test]
+fn incremental_refused_when_the_engine_generation_changed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    build_model_dir(&data_dir, 3, 0);
+    let base = tmp.path().join("base.forgebk");
+    forgedb_backup::create(&data_dir, &base).unwrap();
+
+    grow_model_dir(&data_dir, 4, 3);
+    let manifest_path = data_dir.join("user/manifest.json");
+    let mut manifest = Manifest::load_from(&manifest_path).unwrap();
+    manifest.engine_version = 2;
+    manifest.save_to(&manifest_path).unwrap();
+
+    let delta = tmp.path().join("delta.forgebk");
+    let err = forgedb_backup::create_incremental(&data_dir, &base, &delta)
+        .expect_err("a delta whose bytes are in another engine generation cannot extend the base");
+    match err {
+        forgedb_backup::BackupError::Layout(msg) => {
+            assert!(
+                msg.contains("engine generation") && msg.contains("1 → 2")
+                    && msg.contains("fresh full backup"),
+                "the refusal names both generations and the way out: {msg}"
+            );
+        }
+        other => panic!("expected a Layout engine-generation error, got {other:?}"),
+    }
+    assert!(!delta.exists(), "no delta archive is written on refusal");
+}
+
 #[test]
 fn restore_chain_rejects_out_of_order_or_wrong_base() {
     let tmp = tempfile::tempdir().unwrap();
