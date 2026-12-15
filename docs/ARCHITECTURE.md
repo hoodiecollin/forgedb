@@ -455,7 +455,7 @@ to the layout or the write path. Each model and each many-to-many junction is a 
                              # format_version, engine_version, compaction_epoch
     tombstones.bin           # 1 byte per row (liveness / delete marker)
     fixed/
-      uuid_0.bin             # fixed-width columns (uuid=16B, u64/i64/f64=8B, bool=1B, …)
+      uuid_0.bin             # fixed-width columns (uuid=16B, u64/i64/f64=8B, bool=1B, i64?=9B, …)
       u64_1.bin
     string_data_0.bin        # variable-length column payloads
     string_offsets_0.bin     # + offsets, one pair per variable column
@@ -513,19 +513,30 @@ Key properties that the rest of the system is built on:
 
   A manifest with no `engine_version` baselines to generation 1, so the counter is additive rather
   than a second format break. Generation 2 is #254: timestamp columns hold **microseconds**, where
-  generation 1 held seconds.
+  generation 1 held seconds. Generation 3 is #267: every composite fixed value — a nullable field,
+  a struct, a fixed array, and a nullable member inside one — has a stated little-endian encoding
+  ([SCHEMA.md §7](./SCHEMA.md#fixed-width-encoding)), where generations 1 and 2 wrote the raw
+  memory of the Rust value. That memory had a `None` payload of uninitialised bytes, a tag width
+  rustc chose per type, and a `decimal?` in `rust_decimal`'s private field order.
 
-  **The engine hop is a generated bin, not a schema-blind column pass.** Only a *bare*
-  `timestamp` field becomes `ColumnType::Timestamp`; every shape that merely *contains* one —
-  `timestamp?`, `[timestamp; N]`, a struct field — is written as an opaque `FixedBytes` transmute
-  of the Rust value, which `repr(Rust)` gives no decodable layout for. 81 of the 247 timestamp
-  fields in the example corpus are nullable, so a schema-blind pass would leave a third of them in
-  the old unit while the regenerated code read the new one. Which leaves are timestamps, and where
-  they sit inside an `Option` / array / struct, is *schema* knowledge — so it belongs in generated
-  code. `forgedb migrate engine` emits a crate embedding **two** generated modules of the same
-  schema, differing only in the baked `EXPECTED_ENGINE_VERSION`; the reader half opens the stale
-  dir legally, the writer half stamps the new generation, and the existing open-guard interlock
-  does the enforcement for free.
+  **The fixed-width codec is one recursive function in codegen** (`crates/codegen/src/fixed_codec.rs`).
+  It gives every composite slot its width as a literal and emits the encode and decode code;
+  each generated struct gets a width constant and its own encode/decode helpers. The decoder checks
+  every presence, `bool` and enum byte and panics naming model, field and row on a value the
+  encoding does not allow. It writes and reads through `FixedColumn::append_bytes` /
+  `read_bytes` only, so the substrate carries the bytes without knowing their layout.
+
+  **The engine hop is a generated bin, not a schema-blind column pass.** Which leaves are
+  timestamps, and where they sit inside an `Option` / array / struct, is *schema* knowledge, and so
+  is the layout of a composite slot — so the hop belongs in generated code. `forgedb migrate
+  engine` emits a crate embedding **two** generated modules of the same schema: `e<from>` with the
+  source generation's `EXPECTED_ENGINE_VERSION` and layout (raw memory for generations 1 and 2,
+  selected by `GenConfig::raw_fixed_layout`), and `e<to>` with the current ones. The reader half
+  opens the stale dir legally, the writer half stamps the new generation, and the existing
+  open-guard interlock does the enforcement. Any older generation reaches the current one in one
+  copy; the seconds → microseconds rescale applies when the source is generation 1. The raw-layout
+  reader assumes the hop is compiled by a rustc that lays out `Option<T>` the same way as the one
+  that wrote the data.
 
 The on-disk layout is part of the substrate ABI: a change a prior binary cannot read bumps the
 owning crate's major and requires a migration path (see [SEMVER.md §2](./SEMVER.md) and the

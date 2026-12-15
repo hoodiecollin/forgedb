@@ -96,9 +96,9 @@ fixed-width key.
 </Callout>
 
 One thing it cannot do. It cannot live inside an [inline
-struct](/docs/schema/relations/#inline-structs) or a fixed array — those store their fields
-as the Rust value's bytes, and the Rust value here is a heap `String`, so embedding one
-would persist a pointer; use `bytes(N)` there.
+struct](/docs/schema/relations/#inline-structs) or a fixed array. Those are stored as a
+fixed-width encoding of their members, and `string(N)` is not one of the member types it
+covers. Use `bytes(N)` there.
 
 ### `string(N)` as an identity
 
