@@ -14,8 +14,14 @@ Version policy is [`SEMVER.md`](SEMVER.md); pre-1.0, a **minor** bump is where b
 
 ## 0.6.0
 
-One break: **the browser target was removed** (#593). It touches no data directory, and every
-retired spelling is loud.
+Three breaks. None touches a data directory.
+
+1. **The browser target was removed** (#593). Every retired spelling fails with an error that
+   names the removal.
+2. **A configured JWT issuer or audience is now required in the token** (#614). A token that
+   used to pass can now get a 401.
+3. **The generated REST server refuses query parameters it does not recognise** (#508). A
+   request that used to get a 200 can now get a 400.
 
 ### 1. The browser target was removed
 
@@ -65,6 +71,63 @@ generate` also deletes a leftover `wasm/` package from the build cache.
 4. If you depend on `forgedb-storage-web` directly, it stays at 0.2.0 and gets no further
    release.
 5. If you need the replica as it was, stay on 0.5.x.
+
+### 2. A configured `iss` or `aud` must be present in the token
+
+With `[auth].issuer` (`FORGEDB_JWT_ISSUER`) set, the JWT guard used to reject a token whose
+`iss` was wrong but accept one that had no `iss` at all. The same held for `[auth].audience`
+(`FORGEDB_JWT_AUDIENCE`) and `aud`. A token without the configured claim is now rejected with
+401, the same as a wrong one. With neither key set, nothing changes.
+
+This is in `forgedb-auth` 0.3.0, and generated servers now depend on `forgedb-auth = "0.3"`.
+`AuthConfig` gained two fields, so Rust code that builds an `AuthConfig` with a struct literal
+must set them (or use `..Default::default()`).
+
+**Remedy:** if your identity provider issues tokens without `iss` or `aud`, either have it add
+the claim or turn the requirement off for that claim:
+
+| `forgedb.toml` | Runtime env |
+|---|---|
+| `[auth] allow_missing_issuer = true` | `FORGEDB_JWT_ALLOW_MISSING_ISSUER=true` |
+| `[auth] allow_missing_audience = true` | `FORGEDB_JWT_ALLOW_MISSING_AUDIENCE=true` |
+
+Either switch accepts a token that omits the claim. A token that carries a wrong value is
+still rejected. The env vars accept `true`, `false`, `1` or `0`; any other value stops the
+server at startup.
+
+### 3. Unknown query parameters are a 400
+
+A generated list route (`GET /api/<model>`) used to ignore a query key that named no field, so
+`?titel=x` returned the whole table with 200. The WebSocket routes `/subscribe/<model>` and
+`/live-query/<model>` ignored such keys too, and streamed every event. Each of these now
+answers 400 with an error that names the key and lists the accepted ones:
+
+- **List routes** accept `limit`, `offset`, `sort`, `order`, `as_of`, `projection` (only on a
+  model that declares a `@projection`) and every filterable field. Anything else is refused.
+- **`/subscribe` and `/live-query`** accept only filterable fields. `limit`, `offset`, `sort`,
+  `order`, `as_of` and `projection` do nothing on a stream, so they are refused there too.
+- **Values of the recognised list keys are checked.** A `?sort=` naming no sortable field, a
+  comma-separated `?sort=`, an `?order=` other than `asc`/`desc`/`ascending`/`descending` (any
+  letter case), an empty `?order=`, and `?projection=` on a model with no projections are each
+  400. A bad `?order=` used to fall back to ascending.
+
+A model with a field named `limit`, `offset`, `sort` or `order` keeps that key as a filter.
+
+The TypeScript and Rust SDKs type `order` as `asc | desc` and cannot send a bad one. The Go and
+Python SDKs take `order` as a free string, so check what your code passes.
+
+**Remedy:** remove the unknown keys from your clients. If something you do not control adds
+keys to the request, such as a proxy or CDN adding a cache-buster or `utm_*` parameters, set:
+
+```toml
+[server]
+allow_unknown_query_params = true
+```
+
+The list, `/subscribe` and `/live-query` routes then ignore keys they do not recognise. The
+switch covers keys only: a bad `sort`, `order`, `as_of` or `projection` value is still 400. It
+is applied when code is generated, so run `forgedb generate` and rebuild the server after
+changing it.
 
 ---
 
