@@ -220,6 +220,11 @@ impl ApiGenerator {
             "Max rows (clamped to [1, {}]; default {})",
             __cfg.page_max_limit, __cfg.page_default_limit
         );
+        let list_400_desc = if __cfg.allow_unknown_query_params {
+            "Unknown sort field or order, or non-numeric as_of"
+        } else {
+            "Unknown query parameter, unknown sort field or order, or non-numeric as_of"
+        };
         let get_summary = format!("Get {} by ID", model.name);
         let create_summary = format!("Create new {}", model.name);
         let update_summary = format!("Replace {} by ID", model.name);
@@ -349,7 +354,7 @@ impl ApiGenerator {
                 ),
                 responses(
                     (status = 200, description = #list_summary, body = Vec<#model_name>),
-                    (status = 400, description = "Unknown query parameter, unknown sort field, or non-numeric as_of")
+                    (status = 400, description = #list_400_desc)
                 )
             )]
             async fn #list_fn(
@@ -588,6 +593,21 @@ impl ApiGenerator {
                 accepted.push(name);
             }
         }
+        let order_check = if sortable.contains(&"order") {
+            quote! {}
+        } else {
+            quote! {
+                if let Some(__order) = params
+                    .get("order")
+                    .filter(|__o| forgedb_query_params::SortOrder::from_str(__o).is_none())
+                {
+                    return Some(format!(
+                        "unknown order `{}`; expected asc or desc",
+                        __order
+                    ));
+                }
+            }
+        };
         let sort_is_a_field = sortable.contains(&"sort");
         let sort_check = if sort_is_a_field {
             quote! {}
@@ -611,10 +631,11 @@ impl ApiGenerator {
                 }
             }
         };
-        quote! {
-            fn #refuse_fn(params: &HashMap<String, String>) -> Option<String> {
-                const __ACCEPTED: &[&str] = &[#(#accepted),*];
-                const __SORTABLE: &[&str] = &[#(#sortable),*];
+        let allow_unknown = Self::active_cfg().allow_unknown_query_params;
+        let (accepted_const, unknown_check) = if allow_unknown {
+            (quote! {}, quote! {})
+        } else {
+            (quote! { const __ACCEPTED: &[&str] = &[#(#accepted),*]; }, quote! {
                 let mut __unknown: Vec<&str> = params
                     .keys()
                     .map(|__k| __k.as_str())
@@ -628,8 +649,71 @@ impl ApiGenerator {
                         __ACCEPTED.join(", ")
                     ));
                 }
+            })
+        };
+        let reads_params = !allow_unknown || !sort_check.is_empty() || !order_check.is_empty();
+        let params_ident = if reads_params {
+            format_ident!("params")
+        } else {
+            format_ident!("_params")
+        };
+        quote! {
+            fn #refuse_fn(#params_ident: &HashMap<String, String>) -> Option<String> {
+                #accepted_const
+                const __SORTABLE: &[&str] = &[#(#sortable),*];
+                #unknown_check
                 #sort_check
+                #order_check
                 None
+            }
+        }
+    }
+
+    fn stream_refusal_fn_ident(model: &forgedb_parser::Model) -> proc_macro2::Ident {
+        format_ident!("__{}_stream_param_refusal", Self::to_snake_case(&model.name))
+    }
+
+    fn generate_stream_refusal(model: &forgedb_parser::Model) -> TokenStream {
+        if Self::active_cfg().allow_unknown_query_params {
+            return quote! {};
+        }
+        let refuse_fn = Self::stream_refusal_fn_ident(model);
+        let filterable: Vec<&str> = model
+            .fields
+            .iter()
+            .filter(|f| Self::is_filterable_field(&f.field_type))
+            .map(|f| f.name.as_str())
+            .collect();
+        quote! {
+            fn #refuse_fn(params: &HashMap<String, String>) -> Option<String> {
+                const __ACCEPTED: &[&str] = &[#(#filterable),*];
+                let mut __unknown: Vec<&str> = params
+                    .keys()
+                    .map(|__k| __k.as_str())
+                    .filter(|__k| !__ACCEPTED.contains(__k))
+                    .collect();
+                if __unknown.is_empty() {
+                    return None;
+                }
+                __unknown.sort_unstable();
+                Some(format!(
+                    "unknown query parameter `{}`; accepted parameters: {}",
+                    __unknown.join("`, `"),
+                    __ACCEPTED.join(", ")
+                ))
+            }
+        }
+    }
+
+    fn stream_refusal_guard(model: &forgedb_parser::Model) -> TokenStream {
+        if Self::active_cfg().allow_unknown_query_params {
+            return quote! {};
+        }
+        let refuse_fn = Self::stream_refusal_fn_ident(model);
+        quote! {
+            if let Some(__refusal) = #refuse_fn(&params) {
+                return (StatusCode::BAD_REQUEST, Json(json!({ "error": __refusal })))
+                    .into_response();
             }
         }
     }
@@ -933,7 +1017,8 @@ impl ApiGenerator {
             .collect();
 
         let record_changed = Self::generate_record_changed(model);
-
+        let stream_refusal = Self::generate_stream_refusal(model);
+        let stream_guard = Self::stream_refusal_guard(model);
 
         quote! {
             fn #filter_fn(record: &super::#model_name, params: &HashMap<String, String>) -> bool {
@@ -946,6 +1031,8 @@ impl ApiGenerator {
 
             #record_changed
 
+            #stream_refusal
+
             async fn #subscribe_fn(
                 Query(params): Query<HashMap<String, String>>,
                 headers: axum::http::HeaderMap,
@@ -956,6 +1043,7 @@ impl ApiGenerator {
                 if !allowed.permits(__origin_of(&headers)) {
                     return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
                 }
+                #stream_guard
                 ws.on_upgrade(move |socket| #handle_fn(socket, db, params))
             }
 
@@ -1015,7 +1103,7 @@ impl ApiGenerator {
         let id_field = Self::id_field_ident(model);
         let id_type = Self::id_parse_type(schema, model);
         let model_name_str = &model.name;
-
+        let stream_guard = Self::stream_refusal_guard(model);
 
         quote! {
             async fn #subscribe_fn(
@@ -1028,6 +1116,7 @@ impl ApiGenerator {
                 if !allowed.permits(__origin_of(&headers)) {
                     return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
                 }
+                #stream_guard
                 ws.on_upgrade(move |socket| #handle_fn(socket, db, params))
             }
 

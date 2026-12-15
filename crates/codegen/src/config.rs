@@ -48,6 +48,8 @@ pub struct GenConfig {
 
     pub metrics: bool,
 
+    pub allow_unknown_query_params: bool,
+
     pub replication_log_retention: u64,
 
     pub web: bool,
@@ -73,6 +75,7 @@ impl GenConfig {
         page_max_limit: 1000,
         web: true,
         metrics: true,
+        allow_unknown_query_params: false,
         replication_log_retention: 0,
     };
 
