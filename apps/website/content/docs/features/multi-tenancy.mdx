@@ -60,8 +60,8 @@ forgedb tenant drop acme
   `open_at` seam).
 - **WebSocket clients must send the token** in the `Authorization` header (there is no query-param
   token path).
-- **JWKS-over-HTTP fetch is not yet wired into the scaffold** — the crate parses JWKS offline,
-  and static PEM is the wired path today.
+- **A JWKS URL must be reachable at startup.** With `jwks_url` set, the server fetches the key
+  set before serving and refuses to start if the fetch fails.
 - Verify-only: **no token issuance** and **no per-principal (RLS-style) authorization**.
 
 Migrations sweep all tenants under a root in one command — see

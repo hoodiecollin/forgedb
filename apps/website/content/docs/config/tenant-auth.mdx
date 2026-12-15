@@ -41,6 +41,7 @@ audience = "forgedb"
 # allow_missing_audience = false   # accept a token with no `aud`
 tenant_claim = "tenant"
 jwks_url = "https://idp.example.com/.well-known/jwks.json"
+# jwks_refresh_secs = 300          # re-fetch interval for key rotation
 # public_key_path = "/etc/forgedb/idp.pem"   # alternative to jwks_url
 algorithms = ["RS256"]
 leeway_secs = 60
@@ -54,16 +55,17 @@ leeway_secs = 60
 | `allow_missing_issuer` | bool | `false` | Accept a token that has no `iss` claim when `issuer` is set. A wrong `iss` is still rejected. |
 | `allow_missing_audience` | bool | `false` | Accept a token that has no `aud` claim when `audience` is set. A wrong `aud` is still rejected. |
 | `tenant_claim` | string | `"tenant"` | Name of the claim carrying the tenant identity. |
-| `jwks_url` | string | *(unset)* | JWKS endpoint URL. Accepted and exported, but the generated server does not fetch it over HTTP yet — use `public_key_path`/`FORGEDB_JWT_PUBKEY` today (see caveat below, [#195](https://github.com/hoodiecollin/forgedb/issues/195)). |
-| `public_key_path` | string | *(unset)* | Path to a static PEM public key (alternative to `jwks_url`). |
+| `jwks_url` | string | *(unset)* | JWKS endpoint URL. The generated server fetches it at startup and re-fetches it every `jwks_refresh_secs`. |
+| `jwks_refresh_secs` | u64 | `300` | Seconds between JWKS re-fetches, so a signing key rotated in at the IdP is picked up. `0` fetches once at startup and never again. |
+| `public_key_path` | string | *(unset)* | Path to a static PEM public key (alternative to `jwks_url`; used instead of it if both are set). |
 | `algorithms` | string[] | `["RS256"]` | Allowed signature algorithms. Asymmetric only. |
 | `leeway_secs` | u64 | `60` | Clock-skew leeway in seconds (`exp`/`nbf` checks). |
 
 ## The verify-only model
 
-The generated server's guard verifies an asymmetric JWT against a **static PEM public key**,
-pins the algorithm, checks `exp`/`nbf`/`iss`/`aud` with the configured skew, extracts the
-`tenant_claim`, and cross-checks it against the process's own tenant. A configured `issuer`
+The generated server's guard verifies an asymmetric JWT against a static PEM public key or
+a JWKS fetched from `jwks_url`, pins the algorithm, checks `exp`/`nbf`/`iss`/`aud` with the
+configured skew, extracts the `tenant_claim`, and cross-checks it against the process's own tenant. A configured `issuer`
 or `audience` makes its claim mandatory: a token that omits it fails, unless
 `allow_missing_issuer` or `allow_missing_audience` is set. A wrong tenant returns
 403; a missing or invalid token returns 401. On success an opaque `Principal` is injected.
@@ -85,6 +87,7 @@ sets these (empty when `enabled = false`):
 |---|---|
 | `public_key_path` | `FORGEDB_JWT_PUBKEY` |
 | `jwks_url` | `FORGEDB_JWKS_URL` |
+| `jwks_refresh_secs` | `FORGEDB_JWKS_REFRESH_SECS` |
 | `issuer` | `FORGEDB_JWT_ISSUER` |
 | `audience` | `FORGEDB_JWT_AUDIENCE` |
 | `allow_missing_issuer` | `FORGEDB_JWT_ALLOW_MISSING_ISSUER` |
@@ -93,19 +96,17 @@ sets these (empty when `enabled = false`):
 | `algorithms` | `FORGEDB_JWT_ALGS` |
 | `leeway_secs` | `FORGEDB_JWT_LEEWAY` |
 
-The guard turns on at runtime when `FORGEDB_JWT_PUBKEY` is set. `FORGEDB_TENANT` is then
-required so the token's tenant claim has something to cross-check against. Full env
-reference: [deployment](/docs/reference/deployment/).
+The guard turns on at runtime when `FORGEDB_JWT_PUBKEY` or `FORGEDB_JWKS_URL` is set. If
+both are set, the static PEM key is used. `FORGEDB_TENANT` is then required so the token's
+tenant claim has something to cross-check against. Full env reference:
+[deployment](/docs/reference/deployment/).
 
-<Callout type="warning" title="JWKS-by-URL is not wired into the generated server yet">
-The scaffolded server (`forgedb init`) reads **only** `FORGEDB_JWT_PUBKEY` — a path to a
-static PEM public key — to turn the guard on. `jwks_url` / `FORGEDB_JWKS_URL` are accepted in
-config and exported, but the generated `main.rs` does **not** fetch a JWKS endpoint over
-HTTP, so setting only `FORGEDB_JWKS_URL` leaves the guard **off**. The `forgedb-auth`
-substrate can verify against a JWKS *document* you supply, but HTTP fetch + periodic key
-refresh is a planned feature, not a shipped one — so use `FORGEDB_JWT_PUBKEY`
-(`public_key_path`) today. Tracked in
-[#195](https://github.com/hoodiecollin/forgedb/issues/195).
+<Callout type="warning" title="A JWKS URL that cannot be fetched stops the server from starting">
+With `jwks_url` set, the server fetches the JWKS once before it serves anything. An
+unreachable endpoint, a non-success status or a body that is not a JWK Set makes it exit
+rather than run without the guard. After startup, a background thread re-fetches every
+`jwks_refresh_secs`; a failed refresh keeps the keys it already has and logs one line to
+stderr.
 </Callout>
 
 ## Related
