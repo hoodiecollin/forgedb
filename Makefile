@@ -244,6 +244,21 @@ auto-increment-test:
 enum-remap-test:
 	cargo test --test enum_discriminant_remap_test -- --ignored --nocapture
 
+.PHONY: engine-hop-test
+
+engine-hop-test:
+	cargo test --test engine_hop_test -- --ignored --nocapture
+
+.PHONY: example-compile-test
+
+example-compile-test:
+	cargo test --test example_corpus_test every_example_compiles -- --ignored --nocapture
+
+.PHONY: fixed-encoding-test
+
+fixed-encoding-test:
+	cargo test --test fixed_encoding_test -- --ignored --nocapture
+
 .PHONY: scripts-typecheck
 
 scripts-typecheck:
