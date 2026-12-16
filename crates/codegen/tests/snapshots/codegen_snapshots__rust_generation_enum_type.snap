@@ -2089,6 +2089,7 @@ pub struct TxHandle<'db> {
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, usize, Vec<u8>),
     >,
+    staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
     committed: bool,
 }
@@ -2099,6 +2100,7 @@ impl<'db> TxHandle<'db> {
             marks: std::collections::BTreeMap::new(),
             wal_marks: std::collections::BTreeMap::new(),
             pending_events: Vec::new(),
+            staged_rows: std::collections::HashMap::new(),
             staged_unique_keys: std::collections::BTreeSet::new(),
             committed: false,
         }
@@ -2122,6 +2124,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.order.__stage_append(record, false);
+        self.staged_rows.insert(("Order", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Order",
@@ -2141,6 +2144,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.order.__stage_append(record, false);
+        self.staged_rows.insert(("Order", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Order",
@@ -2160,6 +2164,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.order.__stage_append(record, true);
+        self.staged_rows.insert(("Order", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Order",
@@ -2171,12 +2176,42 @@ impl<'db> TxHandle<'db> {
         true
     }
     pub fn get_order(&self, id: Uuid) -> Option<Order> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Order", __id_bytes)) {
+                return self.db.order.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.order.row_count);
         self.db.order.get_at(&__snap, id)
     }
     pub fn all_order(&self) -> Vec<Order> {
         let __snap = forgedb_storage::Snapshot::new(self.db.order.row_count);
-        self.db.order.all_at(&__snap)
+        let mut __rows = self.db.order.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Order")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.order.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn commit(mut self) -> Result<(), TxError> {
         let mut __journal: Vec<(String, u64)> = Vec::new();
