@@ -43,6 +43,19 @@ fn count_returns_the_number_of_live_rows_on_every_surface() {
     common::assert_driver_ok(&out, &proj, "a count did not return the live rows");
 }
 
+// REGRESSION(#640): an update of a deleted id wrote a live row and returned true.
+#[test]
+#[ignore = "compiles a generated crate and the bindings, and runs node, python3 and go"]
+fn an_update_of_a_deleted_row_is_refused_on_every_surface() {
+    let bindings = BindingsApp::build("updatedeleted");
+    bindings.run_all("update");
+    drop(bindings);
+
+    let (bin, proj) = common::generate_compile("updatedeleted", SCHEMA, DRIVER);
+    let out = Command::new(bin).arg(proj.join("data")).arg("update").output().expect("run driver");
+    common::assert_driver_ok(&out, &proj, "an update of a deleted row was not refused");
+}
+
 struct BindingsApp {
     dir: PathBuf,
 }
@@ -200,7 +213,7 @@ if (mode === 'link') {
   const back = db.tagPosts(tag).map((p) => p.id);
   check('Node: the reverse side holds only the live link', JSON.stringify(back) === JSON.stringify([post]), JSON.stringify(back));
   check('Node: unlinking a missing link is a no-op', db.unlinkPostTag(99, missingTag) === false, 'returned true');
-} else {
+} else if (mode === 'count') {
   const counts = () => [db.countTag(), db.allTag().length];
   const a = db.createTag({ name: 'a', posts: null });
   const b = db.createTag({ name: 'b', posts: null });
@@ -213,11 +226,29 @@ if (mode === 'link') {
   check('Node: countTag after a re-create is 2', JSON.stringify(counts()) === '[2,2]', JSON.stringify(counts()));
 }
 
-db.commit();
-if (failures > 0) {
-  console.error(`${failures} Node check(s) failed`);
-  process.exit(1);
+let pending = Promise.resolve();
+if (mode === 'update') {
+  const gone = db.createTag({ name: 'gone', posts: null });
+  db.deleteTag(gone);
+  check('Node: updateTag of a deleted id returns false', db.updateTag(gone, { id: gone, name: 'zombie', posts: null }) === false, 'returned true');
+  check('Node: updateTag of a missing id returns false', db.updateTag(missingTag, { id: missingTag, name: 'never', posts: null }) === false, 'returned true');
+  pending = db.updateTagAsync(gone, { id: gone, name: 'zombie', posts: null }).then(
+    (r) => check('Node: updateTagAsync of a deleted id returns false', r === false, JSON.stringify(r)),
+    (e) => check('Node: updateTagAsync of a deleted id returns false', false, String(e)),
+  ).then(() => {
+    check('Node: the deleted row stays deleted', db.getTag(gone) === null && db.countTag() === 0, JSON.stringify([db.getTag(gone), db.countTag()]));
+    db.createTag({ id: gone, name: 'again', posts: null });
+    check('Node: a re-created id updates again', db.updateTag(gone, { id: gone, name: 'renamed', posts: null }) === true, 'returned false');
+  });
 }
+
+pending.then(() => {
+  db.commit();
+  if (failures > 0) {
+    console.error(`${failures} Node check(s) failed`);
+    process.exit(1);
+  }
+});
 "#;
 
 const PYTHON_DRIVER: &str = r#"import sys
@@ -273,6 +304,17 @@ if mode == "link":
     back = [p.id for p in db.tag_posts(tag)]
     check("Python: the reverse side holds only the live link", back == [post], back)
     check("Python: unlinking a missing link is a no-op", db.unlink_post_tag(99, missing_tag) is False, "returned True")
+elif mode == "update":
+    gone = db.create_tag({"name": "gone", "posts": None})
+    db.delete_tag(gone)
+    r = db.update_tag(gone, {"id": gone, "name": "zombie", "posts": None})
+    check("Python: update_tag of a deleted id returns False", r is False, r)
+    r = db.update_tag(missing_tag, {"id": missing_tag, "name": "never", "posts": None})
+    check("Python: update_tag of a missing id returns False", r is False, r)
+    check("Python: the deleted row stays deleted", db.get_tag(gone) is None and db.count_tag() == 0, (db.get_tag(gone), db.count_tag()))
+    db.create_tag({"id": gone, "name": "again", "posts": None})
+    r = db.update_tag(gone, {"id": gone, "name": "renamed", "posts": None})
+    check("Python: a re-created id updates again", r is True, r)
 else:
     def counts():
         return (db.count_tag(), len(db.all_tag()))
@@ -369,6 +411,23 @@ func count(db *forgedb.DB) {
 	check("Go: CountTag and CountTagAsync after a re-create are 2", got == "2 2 2 <nil> <nil>", got)
 }
 
+func update(db *forgedb.DB) {
+	gone, _ := db.InsertTag(forgedb.Tag{Name: "gone"})
+	db.DeleteTag(gone)
+	ok, err := db.UpdateTag(gone, forgedb.Tag{Id: gone, Name: "zombie"})
+	check("Go: UpdateTag of a deleted id returns false", !ok && err == nil, fmt.Sprint(ok, err))
+	async := <-db.UpdateTagAsync(gone, forgedb.Tag{Id: gone, Name: "zombie"})
+	check("Go: UpdateTagAsync of a deleted id returns false", !async.Value && async.Err == nil, fmt.Sprint(async.Value, async.Err))
+	ok, err = db.UpdateTag(missingTag, forgedb.Tag{Id: missingTag, Name: "never"})
+	check("Go: UpdateTag of a missing id returns false", !ok && err == nil, fmt.Sprint(ok, err))
+	row, _ := db.GetTag(gone)
+	n, _ := db.CountTag()
+	check("Go: the deleted row stays deleted", row == nil && n == 0, fmt.Sprint(row, n))
+	db.InsertTag(forgedb.Tag{Id: gone, Name: "again"})
+	ok, err = db.UpdateTag(gone, forgedb.Tag{Id: gone, Name: "renamed"})
+	check("Go: a re-created id updates again", ok && err == nil, fmt.Sprint(ok, err))
+}
+
 func main() {
 	mode, data := os.Args[1], os.Args[2]
 	db, err := forgedb.Open(data)
@@ -381,6 +440,8 @@ func main() {
 		link(db)
 	case "count":
 		count(db)
+	case "update":
+		update(db)
 	}
 	db.Commit()
 	db.Close()
@@ -507,6 +568,45 @@ async fn count(dir: std::path::PathBuf) {
     eq("Rust: row_count is still the row-version watermark", watermark, 5);
 }
 
+async fn call(router: axum::Router, method: Method, uri: &str, body: Option<serde_json::Value>) -> u16 {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty))
+        .unwrap();
+    router.oneshot(req).await.expect("router call").status().as_u16()
+}
+
+async fn update(dir: std::path::PathBuf) {
+    let db = Arc::new(RwLock::new(Database::open_at(dir)));
+    let r = || api::create_router(db.clone());
+
+    let gone = db.write().await.create_tag(tag(Uuid::nil(), "gone")).unwrap();
+    assert!(db.write().await.delete_tag(gone).unwrap());
+    let missing = Uuid::new_v4();
+
+    eq("Rust: update_tag of a deleted id is Ok(false)", db.write().await.update_tag(gone, tag(gone, "zombie")), Ok(false));
+    eq("Rust: storage update of a deleted id is Ok(false)", db.write().await.tag.update(gone, tag(gone, "zombie")), Ok(false));
+    eq("Rust: update_tag of a missing id is Ok(false)", db.write().await.update_tag(missing, tag(missing, "never")), Ok(false));
+
+    let body = serde_json::json!({ "id": gone.to_string(), "name": "zombie" });
+    let missing_body = serde_json::json!({ "id": missing.to_string(), "name": "never" });
+    let missing_status = call(r(), Method::PUT, &format!("/api/tag/{missing}"), Some(missing_body)).await;
+    eq("REST: PUT of a missing id is 404", missing_status, 404);
+    let status = call(r(), Method::PUT, &format!("/api/tag/{gone}"), Some(body)).await;
+    eq("REST: PUT of a deleted id is 404, like a missing id", status, missing_status);
+    eq("REST: GET of the deleted id is still 404", call(r(), Method::GET, &format!("/api/tag/{gone}"), None).await, 404);
+
+    {
+        let db = db.read().await;
+        eq("Rust: the deleted row stays deleted", (db.tag.get(gone).map(|t| t.name), db.tag.live_count()), (None, 0));
+    }
+
+    db.write().await.create_tag(tag(gone, "again")).unwrap();
+    eq("Rust: a re-created id updates again", db.write().await.update_tag(gone, tag(gone, "renamed")), Ok(true));
+}
+
 #[tokio::main]
 async fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("data dir arg"));
@@ -516,6 +616,7 @@ async fn main() {
     match mode.as_str() {
         "link" => link(dir),
         "count" => count(dir).await,
+        "update" => update(dir).await,
         other => panic!("unknown mode {other}"),
     }
 
