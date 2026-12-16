@@ -400,6 +400,17 @@ impl UserStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: User) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "User",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: User) -> Result<Uuid, ValidationError> {
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -501,9 +512,11 @@ impl UserStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: User) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -743,7 +756,7 @@ impl UserStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: User = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: User = serde_json::from_slice(bytes)
@@ -1147,6 +1160,19 @@ impl UserStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -2111,6 +2137,17 @@ impl PostStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Post) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Post",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Post) -> Result<Uuid, ValidationError> {
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -2224,9 +2261,11 @@ impl PostStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Post) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -2550,7 +2589,7 @@ impl PostStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Post = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Post = serde_json::from_slice(bytes)
@@ -3101,6 +3140,19 @@ impl PostStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -4226,6 +4278,17 @@ impl TagStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Tag) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Tag",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Tag) -> Result<Uuid, ValidationError> {
         validate_tag(&record)?;
         {
             let __uk: String = {
@@ -4308,9 +4371,11 @@ impl TagStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Tag) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_tag(&record)?;
         {
             let __uk: String = {
@@ -4527,7 +4592,7 @@ impl TagStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Tag = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Tag = serde_json::from_slice(bytes)
@@ -4877,6 +4942,19 @@ impl TagStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -5951,6 +6029,17 @@ impl MetricStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Metric) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Metric",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Metric) -> Result<Uuid, ValidationError> {
         #[allow(unused_mut)]
         let mut record = record;
         record.recorded_at = record.recorded_at.floor_to_micros(1000);
@@ -6093,9 +6182,11 @@ impl MetricStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Metric) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.recorded_at = record.recorded_at.floor_to_micros(1000);
@@ -6450,7 +6541,7 @@ impl MetricStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Metric = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Metric = serde_json::from_slice(bytes)
@@ -7347,6 +7438,19 @@ impl MetricStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -9161,6 +9265,17 @@ impl DocStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Doc) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Doc",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Doc) -> Result<Uuid, ValidationError> {
         validate_doc(&record)?;
         let row_index = self.row_count;
         let id = record.id;
@@ -9216,9 +9331,11 @@ impl DocStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Doc) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_doc(&record)?;
         let row_index = self.row_count;
         let __record_json = serde_json::to_vec(&record)
@@ -9368,7 +9485,7 @@ impl DocStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Doc = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Doc = serde_json::from_slice(bytes)
@@ -9763,6 +9880,19 @@ impl DocStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -11296,8 +11426,27 @@ impl Database {
     pub fn user_posts(&self, id: Uuid) -> Vec<Post> {
         self.post.find_by_author(id)
     }
-    pub fn link_post_tag(&mut self, left: Uuid, right: Uuid) {
+    pub fn link_post_tag(
+        &mut self,
+        left: Uuid,
+        right: Uuid,
+    ) -> Result<(), ValidationError> {
+        if !self.post.is_live(&left) {
+            return Err(ValidationError::DanglingReference {
+                model: "Tag",
+                field: "posts",
+                target: "Post",
+            });
+        }
+        if !self.tag.is_live(&right) {
+            return Err(ValidationError::DanglingReference {
+                model: "Post",
+                field: "tags",
+                target: "Tag",
+            });
+        }
         self.post_tag_link.link(left, right);
+        Ok(())
     }
     pub fn unlink_post_tag(&mut self, left: Uuid, right: Uuid) -> bool {
         self.post_tag_link.unlink(left, right)
@@ -11341,6 +11490,9 @@ impl Database {
         id: Uuid,
         record: User,
     ) -> Result<bool, ValidationError> {
+        if !self.user.is_live(&id) {
+            return Ok(false);
+        }
         self.user.update(id, record)
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, ValidationError> {
@@ -11364,6 +11516,9 @@ impl Database {
         id: Uuid,
         record: Post,
     ) -> Result<bool, ValidationError> {
+        if !self.post.is_live(&id) {
+            return Ok(false);
+        }
         if self.user.get(record.author).is_none() {
             return Err(ValidationError::DanglingReference {
                 model: "Post",
@@ -11384,6 +11539,9 @@ impl Database {
         id: Uuid,
         record: Tag,
     ) -> Result<bool, ValidationError> {
+        if !self.tag.is_live(&id) {
+            return Ok(false);
+        }
         self.tag.update(id, record)
     }
     pub fn create_metric(
@@ -11403,6 +11561,9 @@ impl Database {
         id: Uuid,
         record: Metric,
     ) -> Result<bool, ValidationError> {
+        if !self.metric.is_live(&id) {
+            return Ok(false);
+        }
         self.metric.update(id, record)
     }
     pub fn create_doc(&mut self, mut record: Doc) -> Result<Uuid, ValidationError> {
@@ -11416,6 +11577,9 @@ impl Database {
         id: Uuid,
         record: Doc,
     ) -> Result<bool, ValidationError> {
+        if !self.doc.is_live(&id) {
+            return Ok(false);
+        }
         self.doc.update(id, record)
     }
     pub fn delete_user(&mut self, id: Uuid) -> Result<bool, ValidationError> {
@@ -11532,7 +11696,12 @@ pub struct TxHandle<'db> {
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, usize, Vec<u8>),
     >,
+    staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    released_unique_keys: std::collections::BTreeSet<
+        (&'static str, &'static str, String),
+    >,
+    deferred_error: Option<TxError>,
     committed: bool,
 }
 impl<'db> TxHandle<'db> {
@@ -11542,7 +11711,10 @@ impl<'db> TxHandle<'db> {
             marks: std::collections::BTreeMap::new(),
             wal_marks: std::collections::BTreeMap::new(),
             pending_events: Vec::new(),
+            staged_rows: std::collections::HashMap::new(),
             staged_unique_keys: std::collections::BTreeSet::new(),
+            released_unique_keys: std::collections::BTreeSet::new(),
+            deferred_error: None,
             committed: false,
         }
     }
@@ -11616,7 +11788,31 @@ impl<'db> TxHandle<'db> {
         }
         validate_user(&record)?;
         {
-            let __uk: String = {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "User" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_user(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "User",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        let __owner = record.id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "User",
+            "email",
+            {
                 {
                     let __v = &(record.email);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -11624,8 +11820,18 @@ impl<'db> TxHandle<'db> {
                     __k.push_str(__v);
                     __k
                 }
-            };
-            if self.db.user.email_index.get(&__uk).is_some_and(|__ids| !__ids.is_empty())
+            },
+        );
+        {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && self
+                        .db
+                        .user
+                        .email_index
+                        .get(__uk)
+                        .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner)))
             {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
@@ -11634,20 +11840,14 @@ impl<'db> TxHandle<'db> {
                     }),
                 );
             }
-            if self.staged_unique_keys.contains(&("User", "email", __uk.clone())) {
-                return Err(
-                    TxError::Validation(ValidationError::Unique {
-                        model: "User",
-                        field: "email",
-                    }),
-                );
-            }
-            self.staged_unique_keys.insert(("User", "email", __uk));
         }
+        self.released_unique_keys.remove(&__unique_claim_0);
+        self.staged_unique_keys.insert(__unique_claim_0);
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.user.__stage_append(record, false);
+        self.staged_rows.insert(("User", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "User",
@@ -11659,9 +11859,12 @@ impl<'db> TxHandle<'db> {
         Ok(id)
     }
     pub fn update_user(&mut self, id: Uuid, record: User) -> Result<bool, TxError> {
-        if self.get_user(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_user(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         self.__mark_user();
         #[allow(unused_mut)]
         let mut record = record;
@@ -11679,8 +11882,11 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_user(&record)?;
-        {
-            let __uk: String = {
+        let __owner = id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "User",
+            "email",
+            {
                 {
                     let __v = &(record.email);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -11688,25 +11894,32 @@ impl<'db> TxHandle<'db> {
                     __k.push_str(__v);
                     __k
                 }
-            };
-            if let Some(__ids) = self.db.user.email_index.get(&__uk) {
-                if __ids.iter().any(|__i| *__i != id) {
-                    return Err(
-                        TxError::Validation(ValidationError::Unique {
-                            model: "User",
-                            field: "email",
-                        }),
-                    );
+            },
+        );
+        let __unique_prior_0: (&'static str, &'static str, String) = (
+            "User",
+            "email",
+            {
+                {
+                    let __v = &(__old.email);
+                    let mut __k = String::with_capacity(1 + __v.len());
+                    __k.push('\u{1}');
+                    __k.push_str(__v);
+                    __k
                 }
-            }
-            let __committed_owns = self
-                .db
-                .user
-                .email_index
-                .get(&__uk)
-                .is_some_and(|__ids| __ids.contains(&id));
-            if !__committed_owns
-                && self.staged_unique_keys.contains(&("User", "email", __uk.clone()))
+            },
+        );
+        let __unique_moved_0 = __unique_claim_0 != __unique_prior_0;
+        if __unique_moved_0 {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && self
+                        .db
+                        .user
+                        .email_index
+                        .get(__uk)
+                        .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner)))
             {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
@@ -11715,11 +11928,17 @@ impl<'db> TxHandle<'db> {
                     }),
                 );
             }
-            self.staged_unique_keys.insert(("User", "email", __uk));
         }
+        if __unique_moved_0 {
+            self.staged_unique_keys.remove(&__unique_prior_0);
+            self.released_unique_keys.insert(__unique_prior_0);
+            self.released_unique_keys.remove(&__unique_claim_0);
+        }
+        self.staged_unique_keys.insert(__unique_claim_0);
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.user.__stage_append(record, false);
+        self.staged_rows.insert(("User", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "User",
@@ -11731,14 +11950,86 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_user(&mut self, id: Uuid) -> bool {
+        match self.__delete_user_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_user_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "User",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_user(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
+        {
+            let __children = {
+                let mut __found: Vec<Post> = Vec::new();
+                let mut __staged_ids: std::collections::HashSet<&Vec<u8>> = std::collections::HashSet::new();
+                for ((__t, __ib), __row) in &self.staged_rows {
+                    if *__t != "Post" {
+                        continue;
+                    }
+                    __staged_ids.insert(__ib);
+                    if let Some(__c) = self.db.post.read_at(*__row) {
+                        if __c.author == id {
+                            __found.push(__c);
+                        }
+                    }
+                }
+                for __c in self.db.post.find_by_author(id) {
+                    if !__staged_ids
+                        .contains(&serde_json::to_vec(&__c.id).unwrap_or_default())
+                    {
+                        __found.push(__c);
+                    }
+                }
+                __found
+            };
+            if !__children.is_empty() {
+                return Err(
+                    TxError::Validation(ValidationError::ReferencedByChildren {
+                        model: "Post",
+                        field: "author",
+                    }),
+                );
+            }
+        }
         self.__mark_user();
+        {
+            let __released: (&'static str, &'static str, String) = (
+                "User",
+                "email",
+                {
+                    {
+                        let __v = &(record.email);
+                        let mut __k = String::with_capacity(1 + __v.len());
+                        __k.push('\u{1}');
+                        __k.push_str(__v);
+                        __k
+                    }
+                },
+            );
+            self.staged_unique_keys.remove(&__released);
+            self.released_unique_keys.insert(__released);
+        }
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.user.__stage_append(record, true);
+        self.staged_rows.insert(("User", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "User",
@@ -11747,15 +12038,45 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_user(&self, id: Uuid) -> Option<User> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("User", __id_bytes)) {
+                return self.db.user.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.user.row_count);
         self.db.user.get_at(&__snap, id)
     }
     pub fn all_user(&self) -> Vec<User> {
         let __snap = forgedb_storage::Snapshot::new(self.db.user.row_count);
-        self.db.user.all_at(&__snap)
+        let mut __rows = self.db.user.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "User")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.user.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, TxError> {
         self.__mark_post();
@@ -11781,6 +12102,28 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_post(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Post" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_post(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Post",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        let __owner = record.id;
         if self.get_user(record.author).is_none() {
             return Err(
                 TxError::Validation(ValidationError::DanglingReference {
@@ -11794,6 +12137,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.post.__stage_append(record, false);
+        self.staged_rows.insert(("Post", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Post",
@@ -11805,9 +12149,12 @@ impl<'db> TxHandle<'db> {
         Ok(id)
     }
     pub fn update_post(&mut self, id: Uuid, record: Post) -> Result<bool, TxError> {
-        if self.get_post(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_post(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         self.__mark_post();
         #[allow(unused_mut)]
         let mut record = record;
@@ -11825,6 +12172,7 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_post(&record)?;
+        let __owner = id;
         if self.get_user(record.author).is_none() {
             return Err(
                 TxError::Validation(ValidationError::DanglingReference {
@@ -11837,6 +12185,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.post.__stage_append(record, false);
+        self.staged_rows.insert(("Post", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Post",
@@ -11848,14 +12197,36 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_post(&mut self, id: Uuid) -> bool {
+        match self.__delete_post_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_post_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Post",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_post(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         self.__mark_post();
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.post.__stage_append(record, true);
+        self.staged_rows.insert(("Post", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Post",
@@ -11864,15 +12235,45 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_post(&self, id: Uuid) -> Option<Post> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Post", __id_bytes)) {
+                return self.db.post.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.post.row_count);
         self.db.post.get_at(&__snap, id)
     }
     pub fn all_post(&self) -> Vec<Post> {
         let __snap = forgedb_storage::Snapshot::new(self.db.post.row_count);
-        self.db.post.all_at(&__snap)
+        let mut __rows = self.db.post.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Post")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.post.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn create_tag(&mut self, mut record: Tag) -> Result<Uuid, TxError> {
         self.__mark_tag();
@@ -11881,7 +12282,31 @@ impl<'db> TxHandle<'db> {
         }
         validate_tag(&record)?;
         {
-            let __uk: String = {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Tag" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_tag(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Tag",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        let __owner = record.id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "Tag",
+            "name",
+            {
                 {
                     let __v = &(record.name);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -11889,8 +12314,19 @@ impl<'db> TxHandle<'db> {
                     __k.push_str(__v);
                     __k
                 }
-            };
-            if self.db.tag.name_index.get(&__uk).is_some_and(|__ids| !__ids.is_empty()) {
+            },
+        );
+        {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && self
+                        .db
+                        .tag
+                        .name_index
+                        .get(__uk)
+                        .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner)))
+            {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
                         model: "Tag",
@@ -11898,20 +12334,14 @@ impl<'db> TxHandle<'db> {
                     }),
                 );
             }
-            if self.staged_unique_keys.contains(&("Tag", "name", __uk.clone())) {
-                return Err(
-                    TxError::Validation(ValidationError::Unique {
-                        model: "Tag",
-                        field: "name",
-                    }),
-                );
-            }
-            self.staged_unique_keys.insert(("Tag", "name", __uk));
         }
+        self.released_unique_keys.remove(&__unique_claim_0);
+        self.staged_unique_keys.insert(__unique_claim_0);
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.tag.__stage_append(record, false);
+        self.staged_rows.insert(("Tag", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Tag",
@@ -11923,13 +12353,19 @@ impl<'db> TxHandle<'db> {
         Ok(id)
     }
     pub fn update_tag(&mut self, id: Uuid, record: Tag) -> Result<bool, TxError> {
-        if self.get_tag(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_tag(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         self.__mark_tag();
         validate_tag(&record)?;
-        {
-            let __uk: String = {
+        let __owner = id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "Tag",
+            "name",
+            {
                 {
                     let __v = &(record.name);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -11937,25 +12373,32 @@ impl<'db> TxHandle<'db> {
                     __k.push_str(__v);
                     __k
                 }
-            };
-            if let Some(__ids) = self.db.tag.name_index.get(&__uk) {
-                if __ids.iter().any(|__i| *__i != id) {
-                    return Err(
-                        TxError::Validation(ValidationError::Unique {
-                            model: "Tag",
-                            field: "name",
-                        }),
-                    );
+            },
+        );
+        let __unique_prior_0: (&'static str, &'static str, String) = (
+            "Tag",
+            "name",
+            {
+                {
+                    let __v = &(__old.name);
+                    let mut __k = String::with_capacity(1 + __v.len());
+                    __k.push('\u{1}');
+                    __k.push_str(__v);
+                    __k
                 }
-            }
-            let __committed_owns = self
-                .db
-                .tag
-                .name_index
-                .get(&__uk)
-                .is_some_and(|__ids| __ids.contains(&id));
-            if !__committed_owns
-                && self.staged_unique_keys.contains(&("Tag", "name", __uk.clone()))
+            },
+        );
+        let __unique_moved_0 = __unique_claim_0 != __unique_prior_0;
+        if __unique_moved_0 {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && self
+                        .db
+                        .tag
+                        .name_index
+                        .get(__uk)
+                        .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner)))
             {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
@@ -11964,11 +12407,17 @@ impl<'db> TxHandle<'db> {
                     }),
                 );
             }
-            self.staged_unique_keys.insert(("Tag", "name", __uk));
         }
+        if __unique_moved_0 {
+            self.staged_unique_keys.remove(&__unique_prior_0);
+            self.released_unique_keys.insert(__unique_prior_0);
+            self.released_unique_keys.remove(&__unique_claim_0);
+        }
+        self.staged_unique_keys.insert(__unique_claim_0);
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.tag.__stage_append(record, false);
+        self.staged_rows.insert(("Tag", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Tag",
@@ -11980,14 +12429,49 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_tag(&mut self, id: Uuid) -> bool {
+        match self.__delete_tag_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_tag_cascade(&mut self, id: Uuid, __depth: u32) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Tag",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_tag(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         self.__mark_tag();
+        {
+            let __released: (&'static str, &'static str, String) = (
+                "Tag",
+                "name",
+                {
+                    {
+                        let __v = &(record.name);
+                        let mut __k = String::with_capacity(1 + __v.len());
+                        __k.push('\u{1}');
+                        __k.push_str(__v);
+                        __k
+                    }
+                },
+            );
+            self.staged_unique_keys.remove(&__released);
+            self.released_unique_keys.insert(__released);
+        }
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.tag.__stage_append(record, true);
+        self.staged_rows.insert(("Tag", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Tag",
@@ -11996,15 +12480,45 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_tag(&self, id: Uuid) -> Option<Tag> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Tag", __id_bytes)) {
+                return self.db.tag.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.tag.row_count);
         self.db.tag.get_at(&__snap, id)
     }
     pub fn all_tag(&self) -> Vec<Tag> {
         let __snap = forgedb_storage::Snapshot::new(self.db.tag.row_count);
-        self.db.tag.all_at(&__snap)
+        let mut __rows = self.db.tag.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Tag")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.tag.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn create_metric(&mut self, mut record: Metric) -> Result<Uuid, TxError> {
         self.__mark_metric();
@@ -12030,10 +12544,33 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_metric(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Metric" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_metric(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Metric",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.metric.__stage_append(record, false);
+        self.staged_rows.insert(("Metric", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Metric",
@@ -12045,9 +12582,12 @@ impl<'db> TxHandle<'db> {
         Ok(id)
     }
     pub fn update_metric(&mut self, id: Uuid, record: Metric) -> Result<bool, TxError> {
-        if self.get_metric(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_metric(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         self.__mark_metric();
         #[allow(unused_mut)]
         let mut record = record;
@@ -12065,9 +12605,11 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_metric(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.metric.__stage_append(record, false);
+        self.staged_rows.insert(("Metric", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Metric",
@@ -12079,14 +12621,36 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_metric(&mut self, id: Uuid) -> bool {
+        match self.__delete_metric_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_metric_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Metric",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_metric(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         self.__mark_metric();
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.metric.__stage_append(record, true);
+        self.staged_rows.insert(("Metric", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Metric",
@@ -12095,15 +12659,45 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_metric(&self, id: Uuid) -> Option<Metric> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Metric", __id_bytes)) {
+                return self.db.metric.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.metric.row_count);
         self.db.metric.get_at(&__snap, id)
     }
     pub fn all_metric(&self) -> Vec<Metric> {
         let __snap = forgedb_storage::Snapshot::new(self.db.metric.row_count);
-        self.db.metric.all_at(&__snap)
+        let mut __rows = self.db.metric.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Metric")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.metric.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn create_doc(&mut self, mut record: Doc) -> Result<Uuid, TxError> {
         self.__mark_doc();
@@ -12111,10 +12705,33 @@ impl<'db> TxHandle<'db> {
             record.id = Uuid::new_v4();
         }
         validate_doc(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Doc" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_doc(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Doc",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.doc.__stage_append(record, false);
+        self.staged_rows.insert(("Doc", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Doc",
@@ -12126,14 +12743,19 @@ impl<'db> TxHandle<'db> {
         Ok(id)
     }
     pub fn update_doc(&mut self, id: Uuid, record: Doc) -> Result<bool, TxError> {
-        if self.get_doc(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_doc(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         self.__mark_doc();
         validate_doc(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.doc.__stage_append(record, false);
+        self.staged_rows.insert(("Doc", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Doc",
@@ -12145,14 +12767,32 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_doc(&mut self, id: Uuid) -> bool {
+        match self.__delete_doc_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_doc_cascade(&mut self, id: Uuid, __depth: u32) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Doc",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_doc(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         self.__mark_doc();
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.doc.__stage_append(record, true);
+        self.staged_rows.insert(("Doc", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Doc",
@@ -12161,17 +12801,52 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_doc(&self, id: Uuid) -> Option<Doc> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Doc", __id_bytes)) {
+                return self.db.doc.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.doc.row_count);
         self.db.doc.get_at(&__snap, id)
     }
     pub fn all_doc(&self) -> Vec<Doc> {
         let __snap = forgedb_storage::Snapshot::new(self.db.doc.row_count);
-        self.db.doc.all_at(&__snap)
+        let mut __rows = self.db.doc.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Doc")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.doc.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn commit(mut self) -> Result<(), TxError> {
+        if let Some(__e) = self.deferred_error.take() {
+            self.rollback_internal();
+            self.committed = true;
+            return Err(__e);
+        }
         let mut __journal: Vec<(String, u64)> = Vec::new();
         let __touched: Vec<&'static str> = self.marks.keys().copied().collect();
         for __tag in &__touched {
@@ -12241,6 +12916,23 @@ impl<'db> TxHandle<'db> {
                     self.db.doc.run_deferred_maintenance();
                 }
                 _ => {}
+            }
+        }
+        for (__model, __kind, __id_bytes, _row, _bytes) in &self.pending_events {
+            if matches!(__kind, forgedb_changefeed::ChangeKind::Deleted) {
+                match *__model {
+                    "Post" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.db.post_tag_link.unlink_all_left(__id);
+                        }
+                    }
+                    "Tag" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.db.post_tag_link.unlink_all_right(__id);
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         for (__model, __kind, _id_bytes, __row, __bytes) in std::mem::take(
@@ -12381,7 +13073,12 @@ impl Database {
             };
             let mut tx = TxHandle::begin(self);
             let __out = f(&mut tx);
-            let __val = match __out {
+            let __val = match __out
+                .and_then(|v| match tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                })
+            {
                 Ok(v) => v,
                 Err(e) => {
                     tx.rollback();
@@ -12445,9 +13142,16 @@ impl SharedDatabase {
                 snap: __snap,
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
+                released_unique_keys: std::collections::BTreeSet::new(),
+                read_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
+                deferred_error: None,
             };
-            let __out = f(&mut __tx);
+            let __out = f(&mut __tx)
+                .and_then(|v| match __tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                });
             let __val = match __out {
                 Ok(v) => v,
                 Err(e) => {
@@ -12461,6 +13165,13 @@ impl SharedDatabase {
                 __ws_keys
                     .push(
                         __forgedb_ws_key(&[b"r", __model.as_bytes(), __id_bytes])
+                            .into_boxed_slice(),
+                    );
+            }
+            for (__read_model, __read_id) in &__tx.read_keys {
+                __ws_keys
+                    .push(
+                        __forgedb_ws_key(&[b"r", __read_model.as_bytes(), __read_id])
                             .into_boxed_slice(),
                     );
             }
@@ -12513,9 +13224,14 @@ pub struct ConcurrentTxHandle {
     snap: DatabaseSnapshot,
     buffer: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>, bool)>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    released_unique_keys: std::collections::BTreeSet<
+        (&'static str, &'static str, String),
+    >,
+    read_keys: std::collections::BTreeSet<(&'static str, Vec<u8>)>,
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>),
     >,
+    deferred_error: Option<TxError>,
 }
 impl ConcurrentTxHandle {
     pub fn create_user(&mut self, mut record: User) -> Result<Uuid, TxError> {
@@ -12541,8 +13257,19 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_user(&record)?;
-        {
-            let __uk: String = {
+        if self.get_user(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "User",
+                    field: "id",
+                }),
+            );
+        }
+        let __owner = record.id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "User",
+            "email",
+            {
                 {
                     let __v = &(record.email);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -12550,8 +13277,20 @@ impl ConcurrentTxHandle {
                     __k.push_str(__v);
                     __k
                 }
-            };
-            if self.staged_unique_keys.contains(&("User", "email", __uk.clone())) {
+            },
+        );
+        {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && {
+                        let __db = self.inner.read().unwrap();
+                        __db.user
+                            .email_index
+                            .get(__uk)
+                            .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner))
+                    })
+            {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
                         model: "User",
@@ -12559,24 +13298,9 @@ impl ConcurrentTxHandle {
                     }),
                 );
             }
-            {
-                let __db = self.inner.read().unwrap();
-                if __db
-                    .user
-                    .email_index
-                    .get(&__uk)
-                    .is_some_and(|__ids| !__ids.is_empty())
-                {
-                    return Err(
-                        TxError::Validation(ValidationError::Unique {
-                            model: "User",
-                            field: "email",
-                        }),
-                    );
-                }
-            }
-            self.staged_unique_keys.insert(("User", "email", __uk));
         }
+        self.released_unique_keys.remove(&__unique_claim_0);
+        self.staged_unique_keys.insert(__unique_claim_0);
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -12598,9 +13322,12 @@ impl ConcurrentTxHandle {
         Ok(id)
     }
     pub fn update_user(&mut self, id: Uuid, record: User) -> Result<bool, TxError> {
-        if self.get_user(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_user(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -12617,8 +13344,11 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_user(&record)?;
-        {
-            let __uk: String = {
+        let __owner = id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "User",
+            "email",
+            {
                 {
                     let __v = &(record.email);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -12626,26 +13356,33 @@ impl ConcurrentTxHandle {
                     __k.push_str(__v);
                     __k
                 }
-            };
+            },
+        );
+        let __unique_prior_0: (&'static str, &'static str, String) = (
+            "User",
+            "email",
             {
-                let __db = self.inner.read().unwrap();
-                if let Some(__ids) = __db.user.email_index.get(&__uk) {
-                    if __ids.iter().any(|__i| *__i != id) {
-                        return Err(
-                            TxError::Validation(ValidationError::Unique {
-                                model: "User",
-                                field: "email",
-                            }),
-                        );
-                    }
+                {
+                    let __v = &(__old.email);
+                    let mut __k = String::with_capacity(1 + __v.len());
+                    __k.push('\u{1}');
+                    __k.push_str(__v);
+                    __k
                 }
-            }
-            let __committed_owns = {
-                let __db = self.inner.read().unwrap();
-                __db.user.email_index.get(&__uk).is_some_and(|__ids| __ids.contains(&id))
-            };
-            if !__committed_owns
-                && self.staged_unique_keys.contains(&("User", "email", __uk.clone()))
+            },
+        );
+        let __unique_moved_0 = __unique_claim_0 != __unique_prior_0;
+        if __unique_moved_0 {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && {
+                        let __db = self.inner.read().unwrap();
+                        __db.user
+                            .email_index
+                            .get(__uk)
+                            .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner))
+                    })
             {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
@@ -12654,8 +13391,13 @@ impl ConcurrentTxHandle {
                     }),
                 );
             }
-            self.staged_unique_keys.insert(("User", "email", __uk));
         }
+        if __unique_moved_0 {
+            self.staged_unique_keys.remove(&__unique_prior_0);
+            self.released_unique_keys.insert(__unique_prior_0);
+            self.released_unique_keys.remove(&__unique_claim_0);
+        }
+        self.staged_unique_keys.insert(__unique_claim_0);
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -12676,10 +13418,83 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_user(&mut self, id: Uuid) -> bool {
+        match self.__delete_user_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_user_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "User",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_user(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
+        {
+            let __children = {
+                let mut __found: Vec<Post> = Vec::new();
+                let mut __seen: std::collections::HashSet<&Vec<u8>> = std::collections::HashSet::new();
+                for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+                    if *__t != "Post" || !__seen.insert(__ib) || *__del {
+                        continue;
+                    }
+                    if let Ok(__c) = serde_json::from_slice::<Post>(__bytes) {
+                        if __c.author == id {
+                            __found.push(__c);
+                        }
+                    }
+                }
+                let __committed = {
+                    let __db = self.inner.read().unwrap();
+                    __db.post.find_by_author_at(&self.snap.post, id)
+                };
+                for __c in __committed {
+                    if !__seen.contains(&serde_json::to_vec(&__c.id).unwrap_or_default())
+                    {
+                        __found.push(__c);
+                    }
+                }
+                __found
+            };
+            if !__children.is_empty() {
+                return Err(
+                    TxError::Validation(ValidationError::ReferencedByChildren {
+                        model: "Post",
+                        field: "author",
+                    }),
+                );
+            }
+        }
+        {
+            let __released: (&'static str, &'static str, String) = (
+                "User",
+                "email",
+                {
+                    {
+                        let __v = &(record.email);
+                        let mut __k = String::with_capacity(1 + __v.len());
+                        __k.push('\u{1}');
+                        __k.push_str(__v);
+                        __k
+                    }
+                },
+            );
+            self.staged_unique_keys.remove(&__released);
+            self.released_unique_keys.insert(__released);
+        }
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -12697,12 +13512,12 @@ impl ConcurrentTxHandle {
                 __id_bytes,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_user(&self, id: Uuid) -> Option<User> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "User" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -12716,7 +13531,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.user.all_at(&self.snap.user);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "User" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows
@@ -12758,6 +13576,15 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_post(&record)?;
+        if self.get_post(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Post",
+                    field: "id",
+                }),
+            );
+        }
+        let __owner = record.id;
         if self.get_user(record.author).is_none() {
             return Err(
                 TxError::Validation(ValidationError::DanglingReference {
@@ -12767,6 +13594,8 @@ impl ConcurrentTxHandle {
                 }),
             );
         }
+        self.read_keys
+            .insert(("User", serde_json::to_vec(&record.author).unwrap_or_default()));
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -12788,9 +13617,12 @@ impl ConcurrentTxHandle {
         Ok(id)
     }
     pub fn update_post(&mut self, id: Uuid, record: Post) -> Result<bool, TxError> {
-        if self.get_post(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_post(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -12807,6 +13639,7 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_post(&record)?;
+        let __owner = id;
         if self.get_user(record.author).is_none() {
             return Err(
                 TxError::Validation(ValidationError::DanglingReference {
@@ -12816,6 +13649,8 @@ impl ConcurrentTxHandle {
                 }),
             );
         }
+        self.read_keys
+            .insert(("User", serde_json::to_vec(&record.author).unwrap_or_default()));
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -12836,9 +13671,30 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_post(&mut self, id: Uuid) -> bool {
+        match self.__delete_post_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_post_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Post",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_post(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -12857,12 +13713,12 @@ impl ConcurrentTxHandle {
                 __id_bytes,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_post(&self, id: Uuid) -> Option<Post> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Post" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -12876,7 +13732,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.post.all_at(&self.snap.post);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Post" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows
@@ -12900,8 +13759,19 @@ impl ConcurrentTxHandle {
             record.id = Uuid::new_v4();
         }
         validate_tag(&record)?;
-        {
-            let __uk: String = {
+        if self.get_tag(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Tag",
+                    field: "id",
+                }),
+            );
+        }
+        let __owner = record.id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "Tag",
+            "name",
+            {
                 {
                     let __v = &(record.name);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -12909,8 +13779,20 @@ impl ConcurrentTxHandle {
                     __k.push_str(__v);
                     __k
                 }
-            };
-            if self.staged_unique_keys.contains(&("Tag", "name", __uk.clone())) {
+            },
+        );
+        {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && {
+                        let __db = self.inner.read().unwrap();
+                        __db.tag
+                            .name_index
+                            .get(__uk)
+                            .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner))
+                    })
+            {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
                         model: "Tag",
@@ -12918,20 +13800,9 @@ impl ConcurrentTxHandle {
                     }),
                 );
             }
-            {
-                let __db = self.inner.read().unwrap();
-                if __db.tag.name_index.get(&__uk).is_some_and(|__ids| !__ids.is_empty())
-                {
-                    return Err(
-                        TxError::Validation(ValidationError::Unique {
-                            model: "Tag",
-                            field: "name",
-                        }),
-                    );
-                }
-            }
-            self.staged_unique_keys.insert(("Tag", "name", __uk));
         }
+        self.released_unique_keys.remove(&__unique_claim_0);
+        self.staged_unique_keys.insert(__unique_claim_0);
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -12953,12 +13824,18 @@ impl ConcurrentTxHandle {
         Ok(id)
     }
     pub fn update_tag(&mut self, id: Uuid, record: Tag) -> Result<bool, TxError> {
-        if self.get_tag(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_tag(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         validate_tag(&record)?;
-        {
-            let __uk: String = {
+        let __owner = id;
+        let __unique_claim_0: (&'static str, &'static str, String) = (
+            "Tag",
+            "name",
+            {
                 {
                     let __v = &(record.name);
                     let mut __k = String::with_capacity(1 + __v.len());
@@ -12966,26 +13843,33 @@ impl ConcurrentTxHandle {
                     __k.push_str(__v);
                     __k
                 }
-            };
+            },
+        );
+        let __unique_prior_0: (&'static str, &'static str, String) = (
+            "Tag",
+            "name",
             {
-                let __db = self.inner.read().unwrap();
-                if let Some(__ids) = __db.tag.name_index.get(&__uk) {
-                    if __ids.iter().any(|__i| *__i != id) {
-                        return Err(
-                            TxError::Validation(ValidationError::Unique {
-                                model: "Tag",
-                                field: "name",
-                            }),
-                        );
-                    }
+                {
+                    let __v = &(__old.name);
+                    let mut __k = String::with_capacity(1 + __v.len());
+                    __k.push('\u{1}');
+                    __k.push_str(__v);
+                    __k
                 }
-            }
-            let __committed_owns = {
-                let __db = self.inner.read().unwrap();
-                __db.tag.name_index.get(&__uk).is_some_and(|__ids| __ids.contains(&id))
-            };
-            if !__committed_owns
-                && self.staged_unique_keys.contains(&("Tag", "name", __uk.clone()))
+            },
+        );
+        let __unique_moved_0 = __unique_claim_0 != __unique_prior_0;
+        if __unique_moved_0 {
+            let __uk: &String = &__unique_claim_0.2;
+            if self.staged_unique_keys.contains(&__unique_claim_0)
+                || (!self.released_unique_keys.contains(&__unique_claim_0)
+                    && {
+                        let __db = self.inner.read().unwrap();
+                        __db.tag
+                            .name_index
+                            .get(__uk)
+                            .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner))
+                    })
             {
                 return Err(
                     TxError::Validation(ValidationError::Unique {
@@ -12994,8 +13878,13 @@ impl ConcurrentTxHandle {
                     }),
                 );
             }
-            self.staged_unique_keys.insert(("Tag", "name", __uk));
         }
+        if __unique_moved_0 {
+            self.staged_unique_keys.remove(&__unique_prior_0);
+            self.released_unique_keys.insert(__unique_prior_0);
+            self.released_unique_keys.remove(&__unique_claim_0);
+        }
+        self.staged_unique_keys.insert(__unique_claim_0);
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -13011,10 +13900,44 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_tag(&mut self, id: Uuid) -> bool {
+        match self.__delete_tag_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_tag_cascade(&mut self, id: Uuid, __depth: u32) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Tag",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_tag(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
+        {
+            let __released: (&'static str, &'static str, String) = (
+                "Tag",
+                "name",
+                {
+                    {
+                        let __v = &(record.name);
+                        let mut __k = String::with_capacity(1 + __v.len());
+                        __k.push('\u{1}');
+                        __k.push_str(__v);
+                        __k
+                    }
+                },
+            );
+            self.staged_unique_keys.remove(&__released);
+            self.released_unique_keys.insert(__released);
+        }
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -13027,12 +13950,12 @@ impl ConcurrentTxHandle {
             ));
         self.pending_events
             .push(("Tag", forgedb_changefeed::ChangeKind::Deleted, __id_bytes, __bytes));
-        true
+        Ok(true)
     }
     pub fn get_tag(&self, id: Uuid) -> Option<Tag> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Tag" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -13046,7 +13969,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.tag.all_at(&self.snap.tag);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Tag" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows
@@ -13088,6 +14014,15 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_metric(&record)?;
+        if self.get_metric(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Metric",
+                    field: "id",
+                }),
+            );
+        }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -13109,9 +14044,12 @@ impl ConcurrentTxHandle {
         Ok(id)
     }
     pub fn update_metric(&mut self, id: Uuid, record: Metric) -> Result<bool, TxError> {
-        if self.get_metric(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_metric(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.recorded_at = record.recorded_at.floor_to_micros(1000);
@@ -13128,6 +14066,7 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_metric(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -13148,9 +14087,30 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_metric(&mut self, id: Uuid) -> bool {
+        match self.__delete_metric_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_metric_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Metric",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_metric(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -13169,12 +14129,12 @@ impl ConcurrentTxHandle {
                 __id_bytes,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_metric(&self, id: Uuid) -> Option<Metric> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Metric" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -13188,7 +14148,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.metric.all_at(&self.snap.metric);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Metric" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows
@@ -13212,6 +14175,15 @@ impl ConcurrentTxHandle {
             record.id = Uuid::new_v4();
         }
         validate_doc(&record)?;
+        if self.get_doc(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Doc",
+                    field: "id",
+                }),
+            );
+        }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -13233,10 +14205,14 @@ impl ConcurrentTxHandle {
         Ok(id)
     }
     pub fn update_doc(&mut self, id: Uuid, record: Doc) -> Result<bool, TxError> {
-        if self.get_doc(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_doc(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         validate_doc(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -13252,9 +14228,26 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_doc(&mut self, id: Uuid) -> bool {
+        match self.__delete_doc_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_doc_cascade(&mut self, id: Uuid, __depth: u32) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "Doc",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_doc(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -13268,12 +14261,12 @@ impl ConcurrentTxHandle {
             ));
         self.pending_events
             .push(("Doc", forgedb_changefeed::ChangeKind::Deleted, __id_bytes, __bytes));
-        true
+        Ok(true)
     }
     pub fn get_doc(&self, id: Uuid) -> Option<Doc> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Doc" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -13287,7 +14280,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.doc.all_at(&self.snap.doc);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Doc" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows
@@ -13554,6 +14550,23 @@ impl Database {
                 _ => {}
             }
         }
+        for (__model_tag, _kind, __id_bytes, _bytes, __deleted) in &buffer {
+            if *__deleted {
+                match *__model_tag {
+                    "Post" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.post_tag_link.unlink_all_left(__id);
+                        }
+                    }
+                    "Tag" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.post_tag_link.unlink_all_right(__id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mut __row_index_pairs: Vec<(Vec<u8>, u64)> = Vec::with_capacity(
             __staged_events.len(),
         );
@@ -13632,9 +14645,16 @@ impl CoordinatedDatabase {
                 snap: __snap,
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
+                released_unique_keys: std::collections::BTreeSet::new(),
+                read_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
+                deferred_error: None,
             };
-            let __out = f(&mut __tx);
+            let __out = f(&mut __tx)
+                .and_then(|v| match __tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                });
             let __val = match __out {
                 Ok(v) => v,
                 Err(e) => {
@@ -13647,6 +14667,10 @@ impl CoordinatedDatabase {
             for (__model, _kind, __id_bytes, _bytes, _del) in &__tx.buffer {
                 __ws_keys
                     .push(__forgedb_ws_key(&[b"r", __model.as_bytes(), __id_bytes]));
+            }
+            for (__read_model, __read_id) in &__tx.read_keys {
+                __ws_keys
+                    .push(__forgedb_ws_key(&[b"r", __read_model.as_bytes(), __read_id]));
             }
             for (__mtag, __fname, __ekey) in &__tx.staged_unique_keys {
                 __ws_keys

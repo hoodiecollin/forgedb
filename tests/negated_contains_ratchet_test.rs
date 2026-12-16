@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use forgedb_source_guard::RustSource;
 
 const BUDGET: &[(&str, usize)] = &[
-    ("crates/codegen/tests/codegen_snapshots.rs", 188),
+    ("crates/codegen/tests/codegen_snapshots.rs", 187),
     ("crates/codegen/tests/default_fill_test.rs", 1),
     ("crates/migrations/tests/legacy_record_374.rs", 2),
     ("crates/source-guard/tests/detectors.rs", 2),

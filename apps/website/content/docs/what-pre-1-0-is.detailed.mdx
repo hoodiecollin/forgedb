@@ -38,7 +38,7 @@ The REST `list` endpoint returns live rows with filter (`?<field>=`), sort (`?so
 
 ### Enforced data integrity
 
-Writes refuse to commit a record that breaks integrity, and every check is generated per field. `@min`/`@max`/`@length`/`@email`/`@url` constraints return 422, `&unique` returns 409, and foreign-key existence for `*Target`/`?Target` returns 409. `@pattern`/`@regex` compile to a per-field `LazyLock<Regex>` and return 422 on a non-match. `@on_delete` is enforced on the parent side: the default `restrict` refuses to delete a referenced parent with 409, `cascade` deletes recursively, and `set_null` clears an optional FK. Both the direct Rust API and the REST layer enforce all of them.
+Writes refuse to commit a record that breaks integrity, and every check is generated per field. `@min`/`@max`/`@length`/`@email`/`@url` constraints return 422, `&unique` returns 409, a create whose id already exists returns 409, and foreign-key existence for `*Target`/`?Target` returns 409. `@pattern`/`@regex` compile to a per-field `LazyLock<Regex>` and return 422 on a non-match. `@on_delete` is enforced on the parent side: the default `restrict` refuses to delete a referenced parent with 409, `cascade` deletes recursively, and `set_null` clears an optional FK. Both the direct Rust API and the REST layer enforce all of them.
 
 ### Bounded storage
 

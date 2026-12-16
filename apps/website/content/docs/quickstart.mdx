@@ -265,8 +265,8 @@ curl -X POST localhost:3000/api/user -H 'content-type: application/json' -d '{
 # → 422 {"error":"field `email` violates `email`: must be a valid email address"}
 ```
 
-`@email`/`@min`/`@max`/`@length`/`@url` violations return **422**; a `&unique` collision
-or a dangling foreign key returns **409**.
+`@email`/`@min`/`@max`/`@length`/`@url` violations return **422**; a `&unique` collision,
+an id that already exists, or a dangling foreign key returns **409**.
 
 <Callout type="note" title="Create contract">
 Both the Rust `db.create_<model>` path and the REST `POST /api/<model>` that routes through

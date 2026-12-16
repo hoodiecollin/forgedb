@@ -237,7 +237,7 @@ async fn get_user(
         (status = 201, description = "Create new User", body = User),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )
@@ -728,8 +728,8 @@ async fn __metrics(
     State(db): State<Arc<RwLock<super::Database>>>,
 ) -> (StatusCode, Json<serde_json::Value>) {
     let db = db.read().await;
-    let per_model = json!({ "User" : db.user.row_count(), });
-    let total_rows: usize = 0 + db.user.row_count();
+    let per_model = json!({ "User" : db.user.live_count(), });
+    let total_rows: usize = 0 + db.user.live_count();
     let body = json!(
         { "model_count" : 1usize, "total_rows" : total_rows, "rows_per_model" :
         per_model, }

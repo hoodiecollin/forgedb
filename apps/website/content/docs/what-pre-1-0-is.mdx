@@ -34,7 +34,7 @@ The REST `list` endpoint returns live rows with filter (`?<field>=`), sort (`?so
 
 ### Enforced data integrity
 
-Writes refuse to commit a record that breaks integrity, all generated per field: `@min`/`@max`/`@length`/`@email`/`@url` constraints return 422, `&unique` returns 409, and foreign-key existence for `*Target`/`?Target` returns 409. Both the Rust API and the REST layer enforce them.
+Writes refuse to commit a record that breaks integrity, all generated per field: `@min`/`@max`/`@length`/`@email`/`@url` constraints return 422, `&unique` returns 409, a create whose id already exists returns 409, and foreign-key existence for `*Target`/`?Target` returns 409. Both the Rust API and the REST layer enforce them.
 
 ### Bounded storage
 

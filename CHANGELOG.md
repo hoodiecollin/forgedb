@@ -6,6 +6,29 @@ commits with [git-cliff](https://git-cliff.org); do not edit it by hand — run
 `make changelog`. The format follows [Keep a Changelog](https://keepachangelog.com),
 and the project honors [Semantic Versioning](https://semver.org) per `docs/SEMVER.md`.
 
+## [0.6.1] - 2026-12-16
+
+Defect fixes in generated code. Run `forgedb generate` (or `forgedb build`) with 0.6.1 to pick them
+up; no substrate crate changed, and the on-disk format is unchanged.
+
+### Changed
+
+- **codegen:** `link_<a>_<b>` returns `Result<(), ValidationError>` and refuses a link whose ends are not both live rows. A bare `db.link_post_tag(a, b);` still compiles, with an unused-result warning; code built with `deny(warnings)` must handle the result ([#633](https://github.com/hoodiecollin/forgedb/issues/633))
+- **codegen:** Concurrent and coordinated transactions that reference the same parent now conflict, so one retries ([#632](https://github.com/hoodiecollin/forgedb/issues/632))
+
+### Bug fixes
+
+- **codegen:** A create whose id names a live row is refused with 409 on REST, the Rust API, transactions and the Node, Python and Go bindings, instead of replacing the row ([#625](https://github.com/hoodiecollin/forgedb/issues/625))
+- **codegen:** Inside a transaction, reads and foreign-key checks see rows staged earlier in the same transaction ([#626](https://github.com/hoodiecollin/forgedb/issues/626))
+- **codegen:** A delete inside a transaction applies `@on_delete` (restrict, cascade, set null); a restricted delete fails the transaction at commit ([#630](https://github.com/hoodiecollin/forgedb/issues/630))
+- **codegen:** A transaction can reuse a unique value it freed by a delete or a rename ([#631](https://github.com/hoodiecollin/forgedb/issues/631))
+- **codegen:** A concurrent transaction that creates a child conflicts with one that deletes its parent, instead of both committing ([#632](https://github.com/hoodiecollin/forgedb/issues/632))
+- **codegen:** `tx.update_<model>` writes the row named by its id argument ([#634](https://github.com/hoodiecollin/forgedb/issues/634))
+- **codegen:** The bindings' count methods and `/metrics` count live rows, not stored row versions ([#635](https://github.com/hoodiecollin/forgedb/issues/635))
+- **codegen:** Updating a deleted row returns not-found (REST 404) instead of bringing it back ([#640](https://github.com/hoodiecollin/forgedb/issues/640))
+- **codegen:** An update stores the id it was called with, not the record's own id, so it can no longer land on another row after a reopen ([#643](https://github.com/hoodiecollin/forgedb/issues/643))
+- **codegen:** A delete committed by a transaction removes the row's many-to-many links ([#644](https://github.com/hoodiecollin/forgedb/issues/644))
+
 ## [0.6.0] - 2026-12-16
 
 > **Breaking release — upgrading needs action.** Required migration steps are in

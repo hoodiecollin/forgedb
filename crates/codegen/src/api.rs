@@ -469,7 +469,7 @@ impl ApiGenerator {
                 request_body = #model_name,
                 responses(
                     (status = 201, description = #create_summary, body = #model_name),
-                    (status = 409, description = "Integrity conflict (duplicate unique / dangling foreign key)"),
+                    (status = 409, description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"),
                     (status = 422, description = "Field constraint violation")
                 )
             )]
@@ -1213,15 +1213,19 @@ impl ApiGenerator {
     }
 
     fn generate_ops_handlers(schema: &Schema) -> TokenStream {
-        let metric_entries: Vec<_> = schema
-            .models
-            .iter()
-            .map(|model| {
-                let name = &model.name;
-                let field = format_ident!("{}", Self::to_snake_case(&model.name));
-                quote! { #name: db.#field.row_count(), }
-            })
-            .collect();
+        let per_model = |method: TokenStream| -> Vec<TokenStream> {
+            schema
+                .models
+                .iter()
+                .map(|model| {
+                    let name = &model.name;
+                    let field = format_ident!("{}", Self::to_snake_case(&model.name));
+                    quote! { #name: db.#field.#method(), }
+                })
+                .collect()
+        };
+        let metric_entries = per_model(quote! { live_count });
+        let watermark_entries = per_model(quote! { row_count });
 
         let metrics_handler = if Self::active_cfg().metrics {
             let sum_fields: Vec<_> = schema
@@ -1236,7 +1240,7 @@ impl ApiGenerator {
                 ) -> (StatusCode, Json<serde_json::Value>) {
                     let db = db.read().await;
                     let per_model = json!({ #(#metric_entries)* });
-                    let total_rows: usize = 0 #( + db.#sum_fields.row_count() )*;
+                    let total_rows: usize = 0 #( + db.#sum_fields.live_count() )*;
                     let body = json!({
                         "model_count": #model_count,
                         "total_rows": total_rows,
@@ -1267,7 +1271,7 @@ impl ApiGenerator {
                 State(db): State<Arc<RwLock<super::Database>>>,
             ) -> (StatusCode, Json<serde_json::Value>) {
                 let db = db.read().await;
-                let watermarks = json!({ #(#metric_entries)* });
+                let watermarks = json!({ #(#watermark_entries)* });
                 (StatusCode::OK, Json(json!({ "watermarks": watermarks })))
             }
         }

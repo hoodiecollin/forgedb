@@ -12,8 +12,8 @@ A single in-process writer stages work in `db.transaction(|tx| … )`. Staged `i
 
 ```rust
 db.transaction(|tx| {
-    let user_id = tx.insert_user(User { /* … */ })?;
-    tx.insert_post(Post { author: user_id, /* … */ })?;
+    let user_id = tx.create_user(User { /* … */ })?;
+    tx.create_post(Post { author: user_id, /* … */ })?;
     Ok(())
 })?;
 // Either both rows are visible, or neither is.
@@ -21,18 +21,45 @@ db.transaction(|tx| {
 
 Atomic multi-model commit rides a transaction journal, `_txn_journal.log`, which reuses the WAL's CRC-framed opaque record framing. The journal names the set of models a spanning commit touches and carries a commit marker. On open, that marker is what makes a multi-model commit all-or-nothing: recovery honors the commit only if the marker is present, so a crash after some models' columns landed but before the marker was written discards the partial spanning commit rather than exposing half of it.
 
-<Callout type="note" title="FK visibility within a transaction">
-A foreign key validates against rows **visible to the transaction** — committed rows *plus*
-rows staged earlier in the same transaction (read-your-writes). So creating a parent and then
-its child in **one** transaction is valid, as long as the parent is staged first. (Split
-across *separate* transactions, the child's parent must already be committed.)
+<Callout type="note" title="A child can point at a parent created in the same transaction">
+Foreign-key checks, `tx.get_<model>` and `tx.all_<model>` read through the transaction's own
+writes. Staged rows sit past the watermark and are not in `id_versions` until the commit-time
+reindex, so a Tier-1 handle keeps a map from `(model, id)` to the row it last staged for that
+id, and a lookup consults it before the snapshot read. A staged delete appends a tombstoned
+row, so a parent the transaction created and then deleted reads as absent and a child that
+points at it fails with `DanglingReference`. Tier-2 and Tier-3 handles overlay their in-memory
+buffer the same way, matched on model and id. Create the parent before the child.
 </Callout>
+
+`tx.delete_<model>` applies the parent's `@on_delete` rules the way `Database::delete_<model>`
+does, against the transaction's view. The children are the committed rows the foreign-key index
+returns, minus any the transaction has restaged since, plus staged rows whose foreign key names
+the parent. Cascade deletes and set-null updates go through the handle's own `delete_` and
+`update_` methods, so they are staged rows like any other and the Tier-1 truncate removes them on
+rollback. Recursion stops at `MAX_CASCADE_DEPTH`. The method still returns `bool`. A `restrict`
+violation returns `false`, stages nothing for that row, and is stored on the handle. `commit`
+then rolls back and returns `TxError::Validation(ReferencedByChildren)`; the optimistic and
+concurrent entry points return it before they ask the sequencer for a commit turn.
+
+Junction rows are not staged. After the commit-time reindex, every delete the transaction
+committed, cascaded ones included, runs the junction's `unlink_all_left` or `unlink_all_right`
+for that id, as `Database::delete_<model>` does. Tier 2 and Tier 3 do the same inside the
+buffer apply. A rollback never reaches that step, so it leaves links untouched.
+
+Unique checks keep two sets per handle: values claimed by staged rows, and values released by
+staged deletes and by updates that change the value. A claim is refused if the value is already
+claimed in the transaction, or if a committed row other than the writer holds it and the
+transaction has not released it. Every check of a create or update, unique and foreign-key, runs
+before any claim is recorded, so a refused write leaves no claim behind. Claimed values enter the
+write set; released ones do not.
 
 ## Tier 2 — optimistic concurrent writers
 
 Tier 2 admits concurrent prepare with serialized commit. The `forgedb-txn` substrate crate provides a `CommitSequencer`: a transaction assembles a `WriteSet` and calls `try_commit(&ws)` at the serialized commit point. The sequencer assigns a monotonic commit LSN and checks the write-set's ids against an in-memory `id → last-committer` map. A `CommitOutcome::Conflict { key }` means another transaction committed a write to `key` first, so the loser runs the Tier-1 truncate and retries; a `CommitOutcome::Committed(lsn)` records the winner's ids into the map.
 
 The map is rebuilt empty on open and is never persisted — it tracks conflict state over in-flight transactions only, so a restart loses nothing that matters and Tier 2 adds no on-disk format. `CommitSequencer` is pure in-memory (no filesystem, no network). It knows no model or field; the ids it compares are opaque.
+
+The sequencer compares write sets only, so a read that must conflict is promoted into the write set. A foreign-key check in a concurrent handle records the parent row it read, and the commit adds that row's key next to the rows the transaction wrote. A concurrent delete of the parent writes the same key, so whichever of the two commits second gets `Conflict`: the child never commits against a deleted parent. The price is that two transactions referencing one parent also conflict, and the later one retries. Tier 3 builds its write set from the same handle, so the coordinator applies the same rule.
 
 ## Tier 3 — multi-process writers (single machine)
 
@@ -61,7 +88,7 @@ A per-row `insert` pays one fsync barrier apiece, and that barrier dominates bul
 // One fsync barrier for the whole batch, not one per row.
 db.transaction(|tx| {
     for record in batch {
-        tx.insert_post(record)?;
+        tx.create_post(record)?;
     }
     Ok(())
 })?;
@@ -83,6 +110,9 @@ With the per-row barrier gone, the dominant remaining cost of one very large tra
   column: writers prepare in parallel but commit through a single serialized section, and that
   section includes the committing writer's fsync barrier. True parallel append would require
   segmented columns — a separate, larger effort, not a tuning knob.
+- **Writers that share a parent collide.** A referenced parent sits in each referencing
+  transaction's write set, so concurrent transactions that reference one parent conflict and all
+  but one retry.
 - **Single machine.** Tier 3 coordinates processes on one host over Unix sockets
   (`forgedb-coordinator`). Multi-machine writers — network transport plus consensus — are a separate
   future product, not this tier.
