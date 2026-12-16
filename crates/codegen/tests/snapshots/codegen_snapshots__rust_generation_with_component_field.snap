@@ -403,6 +403,8 @@ impl ProductStorage {
         if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_product(&record)?;
         let row_index = self.row_count;
         let __record_json = serde_json::to_vec(&record)

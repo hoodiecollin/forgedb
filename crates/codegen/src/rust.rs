@@ -4679,10 +4679,13 @@ impl RustGenerator {
         };
         let versions_push = Self::id_versions_push_stmt(model, &recv, &id_tok, &quote! { row_index });
 
+        let id_field = Self::id_field_ident(model);
         Some(quote! {
             if !self.is_live(&id) {
                 return Ok(false);
             }
+            let mut record = record;
+            record.#id_field = id;
             #ts_gate
             #validate_fn(&record)?;
             #(#unique_checks)*

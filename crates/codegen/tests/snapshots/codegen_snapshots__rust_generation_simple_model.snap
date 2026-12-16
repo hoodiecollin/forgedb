@@ -479,6 +479,8 @@ impl UserStorage {
         if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_user(&record)?;
         {
             let __uk: String = {

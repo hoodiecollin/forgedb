@@ -396,6 +396,8 @@ impl UserStorage {
         if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_user(&record)?;
         let row_index = self.row_count;
         let __record_json = serde_json::to_vec(&record)
@@ -1543,6 +1545,8 @@ impl PostStorage {
         if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_post(&record)?;
         let __old = self.get(id);
         let row_index = self.row_count;
@@ -3257,6 +3261,8 @@ impl TagStorage {
         if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_tag(&record)?;
         let row_index = self.row_count;
         let __record_json = serde_json::to_vec(&record)
