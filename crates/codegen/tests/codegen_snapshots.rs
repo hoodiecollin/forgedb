@@ -5054,20 +5054,17 @@ Gadget {
     let schema = parser.parse().unwrap();
     let code = memoized_code("RustGenerator", &schema, || RustGenerator::generate(&schema).unwrap().code);
 
+    let flat_claims: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     for model in ["Widget", "Gadget"] {
-        let claim = format!("staged_unique_keys.insert(({model:?}, \"code\"");
+        let claim = format!("(&'staticstr,&'staticstr,String)=({model:?},\"code\",");
         assert!(
-            code.contains(&claim),
+            flat_claims.contains(&claim),
             "{model}.code must claim its staged key under its own model tag, not bare `code`"
         );
     }
     assert!(
-        !code.contains("staged_unique_keys.insert((\"code\","),
+        !flat_claims.contains("(&'staticstr,&'staticstr,String)=(\"code\","),
         "no staged claim may be keyed by field name alone (#257)"
-    );
-    assert!(
-        !code.contains("staged_unique_keys.contains(&(\"code\","),
-        "no staged lookup may be keyed by field name alone (#257)"
     );
 
     assert!(

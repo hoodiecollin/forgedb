@@ -29,9 +29,23 @@ not count. Inside the transaction, `tx.get_<model>` and `tx.all_<model>` also re
 staged rows.
 </Callout>
 
+A delete inside a transaction follows each relation's `@on_delete` rule, as it does outside
+one. Children the transaction created count as well as committed ones. A cascade or set-null
+happens inside the transaction, so a rollback undoes it. Under `restrict`, the default,
+`tx.delete_<model>` returns `false` and leaves the row in place, and the transaction then fails
+with `ReferencedByChildren` (HTTP 409). Nothing in it commits. When a transaction commits, each
+row it deleted also loses its many-to-many links; a rollback leaves the links alone.
+
+Unique values are checked against what the transaction has done so far. A value freed by a
+delete or a rename earlier in the transaction can be given to another row in the same
+transaction. A value that a committed row still holds, or that the transaction already gave
+out, is refused.
+
 ## Tier 2 — optimistic concurrent writers
 
 Many transactions can do their work at the same time; only the final commit happens one at a time. At that point ForgeDB checks whether two writers touched the same row. If they did, the later one rolls back and retries. Nothing is stored for this check — it lives in memory only, so Tier 2 adds nothing to the on-disk format.
+
+A writer that points a row at a parent counts as touching that parent. If another writer deletes the parent at the same time, one of the two rolls back, so a child never commits pointing at a deleted parent. The cost is that two writers adding children to the same parent at once also collide, and one of them retries.
 
 ## Tier 3 — multi-process writers (single machine)
 
@@ -81,6 +95,8 @@ generally load faster than one enormous transaction.
 - **Concurrent prepare, serialized commit.** Writers prepare in parallel but commit one at a
   time, and that serialized step includes the committing writer's disk flush. Truly parallel
   appends would need a larger change to the storage layout.
+- **Writers that share a parent collide.** Concurrent transactions that reference the same
+  parent row conflict, and all but one retry.
 - **Single machine.** Tier 3 runs on one host, over Unix sockets. Multi-machine writers are a
   separate future product.
 - Group commit removes the per-row flush; it does not reduce the cost of rebuilding indexes at

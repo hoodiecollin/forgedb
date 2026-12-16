@@ -1794,6 +1794,10 @@ pub struct TxHandle<'db> {
     >,
     staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    released_unique_keys: std::collections::BTreeSet<
+        (&'static str, &'static str, String),
+    >,
+    deferred_error: Option<TxError>,
     committed: bool,
 }
 impl<'db> TxHandle<'db> {
@@ -1805,6 +1809,8 @@ impl<'db> TxHandle<'db> {
             pending_events: Vec::new(),
             staged_rows: std::collections::HashMap::new(),
             staged_unique_keys: std::collections::BTreeSet::new(),
+            released_unique_keys: std::collections::BTreeSet::new(),
+            deferred_error: None,
             committed: false,
         }
     }
@@ -1862,6 +1868,7 @@ impl<'db> TxHandle<'db> {
                 );
             }
         }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -1882,9 +1889,12 @@ impl<'db> TxHandle<'db> {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, TxError> {
-        if self.get_complex_model(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_complex_model(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         self.__mark_complex_model();
         #[allow(unused_mut)]
         let mut record = record;
@@ -1902,6 +1912,7 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_complex_model(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.complex_model.__stage_append(record, false);
@@ -1917,9 +1928,30 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_complex_model(&mut self, id: Uuid) -> bool {
+        match self.__delete_complex_model_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_complex_model_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "ComplexModel",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_complex_model(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         self.__mark_complex_model();
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
@@ -1934,7 +1966,7 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_complex_model(&self, id: Uuid) -> Option<ComplexModel> {
         if !self.staged_rows.is_empty() {
@@ -1975,6 +2007,11 @@ impl<'db> TxHandle<'db> {
         __rows
     }
     pub fn commit(mut self) -> Result<(), TxError> {
+        if let Some(__e) = self.deferred_error.take() {
+            self.rollback_internal();
+            self.committed = true;
+            return Err(__e);
+        }
         let mut __journal: Vec<(String, u64)> = Vec::new();
         let __touched: Vec<&'static str> = self.marks.keys().copied().collect();
         for __tag in &__touched {
@@ -2107,7 +2144,12 @@ impl Database {
             };
             let mut tx = TxHandle::begin(self);
             let __out = f(&mut tx);
-            let __val = match __out {
+            let __val = match __out
+                .and_then(|v| match tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                })
+            {
                 Ok(v) => v,
                 Err(e) => {
                     tx.rollback();
@@ -2171,9 +2213,16 @@ impl SharedDatabase {
                 snap: __snap,
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
+                released_unique_keys: std::collections::BTreeSet::new(),
+                read_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
+                deferred_error: None,
             };
-            let __out = f(&mut __tx);
+            let __out = f(&mut __tx)
+                .and_then(|v| match __tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                });
             let __val = match __out {
                 Ok(v) => v,
                 Err(e) => {
@@ -2187,6 +2236,13 @@ impl SharedDatabase {
                 __ws_keys
                     .push(
                         __forgedb_ws_key(&[b"r", __model.as_bytes(), __id_bytes])
+                            .into_boxed_slice(),
+                    );
+            }
+            for (__read_model, __read_id) in &__tx.read_keys {
+                __ws_keys
+                    .push(
+                        __forgedb_ws_key(&[b"r", __read_model.as_bytes(), __read_id])
                             .into_boxed_slice(),
                     );
             }
@@ -2239,9 +2295,14 @@ pub struct ConcurrentTxHandle {
     snap: DatabaseSnapshot,
     buffer: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>, bool)>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    released_unique_keys: std::collections::BTreeSet<
+        (&'static str, &'static str, String),
+    >,
+    read_keys: std::collections::BTreeSet<(&'static str, Vec<u8>)>,
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>),
     >,
+    deferred_error: Option<TxError>,
 }
 impl ConcurrentTxHandle {
     pub fn create_complex_model(
@@ -2275,6 +2336,7 @@ impl ConcurrentTxHandle {
                 }),
             );
         }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -2300,9 +2362,12 @@ impl ConcurrentTxHandle {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, TxError> {
-        if self.get_complex_model(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_complex_model(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -2319,6 +2384,7 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_complex_model(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -2339,9 +2405,30 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_complex_model(&mut self, id: Uuid) -> bool {
+        match self.__delete_complex_model_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_complex_model_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "ComplexModel",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_complex_model(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -2360,7 +2447,7 @@ impl ConcurrentTxHandle {
                 __id_bytes,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_complex_model(&self, id: Uuid) -> Option<ComplexModel> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
@@ -2563,9 +2650,16 @@ impl CoordinatedDatabase {
                 snap: __snap,
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
+                released_unique_keys: std::collections::BTreeSet::new(),
+                read_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
+                deferred_error: None,
             };
-            let __out = f(&mut __tx);
+            let __out = f(&mut __tx)
+                .and_then(|v| match __tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                });
             let __val = match __out {
                 Ok(v) => v,
                 Err(e) => {
@@ -2578,6 +2672,10 @@ impl CoordinatedDatabase {
             for (__model, _kind, __id_bytes, _bytes, _del) in &__tx.buffer {
                 __ws_keys
                     .push(__forgedb_ws_key(&[b"r", __model.as_bytes(), __id_bytes]));
+            }
+            for (__read_model, __read_id) in &__tx.read_keys {
+                __ws_keys
+                    .push(__forgedb_ws_key(&[b"r", __read_model.as_bytes(), __read_id]));
             }
             for (__mtag, __fname, __ekey) in &__tx.staged_unique_keys {
                 __ws_keys

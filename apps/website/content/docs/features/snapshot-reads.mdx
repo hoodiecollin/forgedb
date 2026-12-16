@@ -23,18 +23,19 @@ watermark is only valid within one compaction epoch (see Limits).
 
 ## Watermark snapshots in generated Rust
 
-`Database::snapshot()` captures a `DatabaseSnapshot` — one watermark per model and junction,
-taken atomically on the single writer. Reads then resolve against that watermark:
+`Database::snapshot()` captures a `DatabaseSnapshot`, which holds one watermark per model and
+junction, taken atomically on the single writer. Each model's storage reads against its own
+watermark:
 
 ```rust
 let snap = db.snapshot();
 
 // Live reads see the newest versions.
-db.insert_post(Post { /* … */ })?;
+db.create_post(Post { /* … */ })?;
 
 // Snapshot reads still see the state at capture time.
-let post = db.get_post_at(&snap, id);       // Option<Post> as of the snapshot
-let all_posts = db.all_post_at(&snap);      // Vec<Post> as of the snapshot
+let post = db.post.get_at(&snap.post, id);  // Option<Post> as of the snapshot
+let all_posts = db.post.all_at(&snap.post); // Vec<Post> as of the snapshot
 ```
 
 Index probes have `_at` variants too — see [Indexes](/docs/features/indexes/).
