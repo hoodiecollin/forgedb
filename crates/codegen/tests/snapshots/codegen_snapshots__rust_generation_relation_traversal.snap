@@ -821,6 +821,12 @@ impl UserStorage {
             .expect("Failed to read tombstone liveness")
             .len()
     }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
+    }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
     }
@@ -2350,6 +2356,12 @@ impl PostStorage {
             .expect("Failed to read tombstone liveness")
             .len()
     }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
+    }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
     }
@@ -3670,6 +3682,12 @@ impl TagStorage {
             .expect("Failed to read tombstone liveness")
             .len()
     }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
+    }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
     }
@@ -4750,8 +4768,27 @@ impl Database {
     pub fn user_posts_by_editor(&self, id: Uuid) -> Vec<Post> {
         self.post.find_by_editor(Some(id))
     }
-    pub fn link_post_tag(&mut self, left: Uuid, right: Uuid) {
+    pub fn link_post_tag(
+        &mut self,
+        left: Uuid,
+        right: Uuid,
+    ) -> Result<(), ValidationError> {
+        if !self.post.is_live(&left) {
+            return Err(ValidationError::DanglingReference {
+                model: "Tag",
+                field: "posts",
+                target: "Post",
+            });
+        }
+        if !self.tag.is_live(&right) {
+            return Err(ValidationError::DanglingReference {
+                model: "Post",
+                field: "tags",
+                target: "Tag",
+            });
+        }
         self.post_tag_link.link(left, right);
+        Ok(())
     }
     pub fn unlink_post_tag(&mut self, left: Uuid, right: Uuid) -> bool {
         self.post_tag_link.unlink(left, right)

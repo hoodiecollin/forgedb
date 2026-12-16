@@ -567,7 +567,7 @@ impl PyO3Generator {
                         let left: #lk = pythonize::depythonize(left).map_err(to_py_err)?;
                         let right: #rk = pythonize::depythonize(right).map_err(to_py_err)?;
                         match catch_unwind(AssertUnwindSafe(|| self.inner.#link_ident(left, right))) {
-                            Ok(()) => Ok(()),
+                            Ok(r) => r.map_err(to_py_err),
                             Err(p) => Err(panic_to_py_err(p)),
                         }
                     }

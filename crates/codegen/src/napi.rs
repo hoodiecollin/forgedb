@@ -718,7 +718,7 @@ impl NapiGenerator {
                         let left: #lk = env.from_js_value(left).map_err(to_napi_err)?;
                         let right: #rk = env.from_js_value(right).map_err(to_napi_err)?;
                         match catch_unwind(AssertUnwindSafe(|| self.write().#link_ident(left, right))) {
-                            Ok(()) => Ok(()),
+                            Ok(r) => r.map_err(to_napi_err),
                             Err(p) => Err(panic_to_napi_err(p)),
                         }
                     }

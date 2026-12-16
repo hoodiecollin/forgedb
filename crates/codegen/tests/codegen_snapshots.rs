@@ -1049,8 +1049,10 @@ Tag {
 
     assert!(code.contains("pub struct PostTagLink"), "M2M junction struct");
     assert!(
-        code.contains("pub fn link_post_tag(&mut self, left: Uuid, right: Uuid)"),
-        "M2M link helper (fixed left/right params)"
+        code.split_whitespace()
+            .collect::<String>()
+            .contains("pubfnlink_post_tag(&mutself,left:Uuid,right:Uuid,)->Result<(),ValidationError>"),
+        "M2M link helper (fixed left/right params, refuses a missing end)"
     );
     assert!(code.contains("pub fn post_tags(&self, id: Uuid) -> Vec<Tag>"), "M2M forward query");
     assert!(code.contains("pub fn tag_posts(&self, id: Uuid) -> Vec<Post>"), "M2M reverse query");
@@ -7734,7 +7736,7 @@ fn test_rust_generation_junction_admits_a_mixed_key_pair() {
         "the right column is the u64 endpoint's width"
     );
     assert!(
-        flat.contains("pubfnlink_course_student(&mutself,left:Uuid,right:u64)"),
+        flat.contains("pubfnlink_course_student(&mutself,left:Uuid,right:u64,)->Result<(),ValidationError>"),
         "the link helper takes each endpoint's own key type"
     );
     assert!(
@@ -7889,7 +7891,9 @@ Tag {
 
     assert!(code.contains("pub struct TagTickLink"), "the junction is generated");
     assert!(
-        code.contains("pub fn link_tag_tick(&mut self, left: Uuid, right: Timestamp)"),
+        code.split_whitespace()
+            .collect::<String>()
+            .contains("pubfnlink_tag_tick(&mutself,left:Uuid,right:Timestamp,)->Result<(),ValidationError>"),
         "the junction links a uuid endpoint to a timestamp endpoint"
     );
     assert!(

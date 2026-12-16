@@ -1116,6 +1116,12 @@ impl UserStorage {
             .expect("Failed to read tombstone liveness")
             .len()
     }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
+    }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
     }

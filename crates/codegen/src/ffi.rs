@@ -1349,7 +1349,11 @@ impl FfiGenerator {
                             return false;
                         };
                         match catch_unwind(AssertUnwindSafe(|| db.inner.#link_ident(left, right))) {
-                            Ok(()) => true,
+                            Ok(Ok(())) => true,
+                            Ok(Err(e)) => {
+                                set_error(err_out, FORGEDB_ERR_VALIDATION, e.to_string());
+                                false
+                            }
                             Err(payload) => {
                                 set_error(err_out, FORGEDB_ERR_PANIC, panic_message(payload));
                                 false
