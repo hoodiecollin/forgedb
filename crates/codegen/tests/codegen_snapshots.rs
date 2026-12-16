@@ -3677,7 +3677,7 @@ Reading {
     assert!(flat.contains(".inner.update_post("), "update uses the update_<m> wrapper");
     assert!(flat.contains(".inner.delete_user("), "delete uses the delete_<m> referential wrapper");
     assert!(flat.contains(".inner.user.get("), "get uses the generated storage read");
-    assert!(flat.contains(".inner.reading.row_count("), "count uses the generated row_count");
+    assert!(flat.contains(".inner.reading.live_count("), "count uses the generated live_count");
 
     assert!(flat.contains(".inner.user.get_at(&snap.inner.user,"), "get_at clamps to the model's watermark");
     assert!(flat.contains(".inner.post.all_at(&snap.inner.post)"), "all_at clamps to the model's watermark");
@@ -3806,7 +3806,7 @@ Reading {
     assert!(flat.contains(".inner.update_post("), "async update uses the update_<m> wrapper");
     assert!(flat.contains(".inner.delete_user("), "async delete uses the delete_<m> referential wrapper");
     assert!(flat.contains(".inner.user.get(id)"), "async get uses the generated storage read");
-    assert!(flat.contains(".inner.reading.row_count("), "async count uses the generated row_count");
+    assert!(flat.contains(".inner.reading.live_count("), "async count uses the generated live_count");
 
     assert!(flat.contains("spawn_async(move||"), "async ops enqueue their engine call off the caller thread");
     assert!(flat.contains("catch_unwind"), "async engine calls are catch_unwind-guarded");
@@ -3960,7 +3960,7 @@ Reading {
     assert!(flat.contains("self.inner.update_post("), "update uses the update_<m> wrapper");
     assert!(flat.contains("self.inner.delete_user("), "delete uses the delete_<m> referential wrapper");
     assert!(flat.contains("self.inner.user.get("), "get uses the generated storage read");
-    assert!(flat.contains("self.inner.reading.row_count("), "count uses the generated row_count");
+    assert!(flat.contains("self.inner.reading.live_count("), "count uses the generated live_count");
     assert!(flat.contains("self.inner.post.all()"), "all uses the generated storage read");
 
     assert!(flat.contains("database::User"), "rows decode into the generated User struct");
@@ -4116,7 +4116,7 @@ Reading {
     assert!(flat.contains("self.write().update_post("), "update uses the update_<m> wrapper under the write guard");
     assert!(flat.contains("self.write().delete_user("), "delete uses the delete_<m> referential wrapper under the write guard");
     assert!(flat.contains("self.read().user.get("), "get uses the generated storage read under the read guard");
-    assert!(flat.contains("self.read().reading.row_count("), "count uses the generated row_count under the read guard");
+    assert!(flat.contains("self.read().reading.live_count("), "count uses the generated live_count under the read guard");
     assert!(flat.contains("self.read().post.all()"), "all uses the generated storage read under the read guard");
 
     assert!(

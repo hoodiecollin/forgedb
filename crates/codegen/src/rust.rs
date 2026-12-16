@@ -1008,6 +1008,14 @@ impl RustGenerator {
                     self.row_count
                 }
 
+                pub fn live_count(&self) -> usize {
+                    let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+                    self.tombstones
+                        .live_indices(&__rows)
+                        .expect("Failed to read tombstone liveness")
+                        .len()
+                }
+
                 pub fn snapshot(&self) -> forgedb_storage::Snapshot {
                     forgedb_storage::Snapshot::new(self.row_count)
                 }

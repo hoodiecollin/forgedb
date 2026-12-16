@@ -425,7 +425,7 @@ impl PyO3Generator {
                     }
 
                     fn #count_m(&self) -> PyResult<usize> {
-                        match catch_unwind(AssertUnwindSafe(|| self.inner.#storage.row_count())) {
+                        match catch_unwind(AssertUnwindSafe(|| self.inner.#storage.live_count())) {
                             Ok(n) => Ok(n),
                             Err(p) => Err(panic_to_py_err(p)),
                         }
