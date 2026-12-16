@@ -3475,7 +3475,7 @@ Tag {
         flat.contains("serde_json::from_slice(bytes)"),
         "apply decodes the opaque row bytes into the typed record"
     );
-    for m in ["self.insert(record)", "self.update(id,record)", "self.delete(id)"] {
+    for m in ["self.__insert_row(record)", "self.update(id,record)", "self.delete(id)"] {
         assert!(flat.contains(m), "apply must replay through the existing {m}");
     }
 
@@ -4976,14 +4976,14 @@ Post {
     }
 
     let inserts = wal_src
-        .methods_named("insert")
+        .methods_named("__insert_row")
         .expect("#170: the committed insert path is emitted");
-    assert_eq!(inserts.len(), 2, "one insert per model");
+    assert_eq!(inserts.len(), 2, "one insert row path per model");
     for (owner, insert) in &inserts {
         assert_eq!(
             insert.call_count("write"),
             1,
-            "#170: {owner}::insert still fsyncs per op: exactly one plain WAL write, in its own body"
+            "#170: {owner}::__insert_row still fsyncs per op: exactly one plain WAL write, in its own body"
         );
     }
 }

@@ -407,6 +407,17 @@ impl ProductStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Product) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Product",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Product) -> Result<Uuid, ValidationError> {
         validate_product(&record)?;
         let row_index = self.row_count;
         let id = record.id;
@@ -742,7 +753,7 @@ impl ProductStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Product = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Product = serde_json::from_slice(bytes)
@@ -2099,6 +2110,27 @@ impl<'db> TxHandle<'db> {
             record.id = Uuid::new_v4();
         }
         validate_product(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Product" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_product(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Product",
+                        field: "id",
+                    }),
+                );
+            }
+        }
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -2468,6 +2500,14 @@ impl ConcurrentTxHandle {
             record.id = Uuid::new_v4();
         }
         validate_product(&record)?;
+        if self.get_product(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Product",
+                    field: "id",
+                }),
+            );
+        }
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();

@@ -48,10 +48,11 @@ When you send one, it keeps your value:
   new ids as the examples below do.
 - **Timestamps.** Send `created_at` as an RFC 3339 string and the row keeps it, truncated to the
   millisecond. Leave it out and the row gets the import time.
-- **Do not send an id that already exists.** Today the create replaces that row and returns
-  `201` instead of refusing it with `409`
-  ([#625](https://github.com/hoodiecollin/forgedb/issues/625)). Do not rely on this: make a
-  re-run skip the rows it already loaded.
+- **An id that already exists is refused.** A create whose id names a live row returns `409`
+  with an error that names the id field (`User.id`), and the existing row stays as it was.
+  Replacing a row is the job of `PUT /api/<model>/{id}` or `update_<model>`. Make a re-run
+  skip the rows it already loaded: when the import sends source ids, a `409` that names the id
+  field means that row is already there.
 
 The generated `<Model>Create` types in the SDKs leave out the `+` fields. To send them from
 TypeScript, cast the object (`as UserCreate`), as the Postgres example does.
@@ -101,7 +102,8 @@ bun import-sqlite.ts ./legacy.db
 ```
 
 A failed row throws a `ForgeDBError` with the HTTP status: `422` for a field that breaks a
-constraint such as `@email`, `409` for a duplicate `&unique` value or a missing parent. Rows
+constraint such as `@email`, `409` for a duplicate `&unique` value, an id that already exists,
+or a missing parent. Rows
 written before the failure stay written, so make the script safe to re-run by skipping rows
 that already exist.
 
@@ -325,6 +327,4 @@ database.
   Rust `db.transaction` groups rows under one flush.
 - Many-to-many links cannot be written or read over REST.
 - The in-process routes need the server stopped: one writer per data directory.
-- A create with an id that already exists replaces the row rather than returning `409`
-  ([#625](https://github.com/hoodiecollin/forgedb/issues/625)).
 - Arrow export covers fixed-width columns only.

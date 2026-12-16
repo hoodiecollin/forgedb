@@ -828,6 +828,7 @@ impl RustGenerator {
         let field_validation = Self::generate_field_validation(model);
 
         let insert_logic = Self::generate_insert_logic(schema, model);
+        let refuse_live_identity = Self::generate_live_identity_refusal(model);
 
         let mutation_methods = match (
             Self::generate_update_logic(schema, model),
@@ -972,6 +973,11 @@ impl RustGenerator {
                 }
 
                 pub fn insert(&mut self, record: #model_name) -> Result<#id_type, ValidationError> {
+                    #refuse_live_identity
+                    self.__insert_row(record)
+                }
+
+                fn __insert_row(&mut self, record: #model_name) -> Result<#id_type, ValidationError> {
                     #insert_logic
                 }
 
@@ -3980,7 +3986,7 @@ impl RustGenerator {
                     forgedb_changefeed::ChangeKind::Inserted => {
                         let record: #model_name = serde_json::from_slice(bytes)
                             .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                        self.insert(record)?;
+                        self.__insert_row(record)?;
                     }
                     forgedb_changefeed::ChangeKind::Updated => {
                         let record: #model_name = serde_json::from_slice(bytes)
@@ -4479,6 +4485,27 @@ impl RustGenerator {
                     self.compact();
                 } else {
                     self.compaction_due = true;
+                }
+            }
+        }
+    }
+
+    fn identity_conflict_error(model: &forgedb_parser::Model) -> Option<TokenStream> {
+        let f = model.identity_field()?;
+        let mtag = model.name.as_str();
+        let fname = f.name.as_str();
+        Some(quote! { ValidationError::Unique { model: #mtag, field: #fname } })
+    }
+
+    fn generate_live_identity_refusal(model: &forgedb_parser::Model) -> TokenStream {
+        let Some(conflict) = Self::identity_conflict_error(model) else {
+            return quote! {};
+        };
+        let id_field = Self::id_field_ident(model);
+        quote! {
+            if let Some(&__existing) = self.id_to_row.get(&record.#id_field) {
+                if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                    return Err(#conflict);
                 }
             }
         }
@@ -8241,11 +8268,15 @@ impl RustGenerator {
                 })
                 .collect();
 
+            let id_conflict = Self::identity_conflict_error(model);
             concurrent_model_methods.push(quote! {
                 pub fn #create_fn(&mut self, mut record: #model_name) -> Result<#id_type, TxError> {
                     #auto_synth
                     #ts_gate
                     #validate_fn(&record)?;
+                    if self.#get_fn(record.#id_field).is_some() {
+                        return Err(TxError::Validation(#id_conflict));
+                    }
                     #(#unique_checks_insert)*
                     #seq_claim
                     #(#fk_checks)*
@@ -8631,12 +8662,33 @@ impl RustGenerator {
             .collect();
 
 
+        let id_conflict = Self::identity_conflict_error(model);
+        let refuse_live_identity = quote! {
+            {
+                let __probe = serde_json::to_vec(&record.#id_field).unwrap_or_default();
+                let __staged_live = self
+                    .pending_events
+                    .iter()
+                    .rev()
+                    .find(|__e| __e.0 == #model_tag && __e.2 == __probe)
+                    .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+                let __live = match __staged_live {
+                    Some(__l) => __l,
+                    None => self.#get_fn(record.#id_field).is_some(),
+                };
+                if __live {
+                    return Err(TxError::Validation(#id_conflict));
+                }
+            }
+        };
+
         quote! {
             pub fn #create_fn(&mut self, mut record: #model_name) -> Result<#id_type, TxError> {
                 self.#mark_fn();
                 #auto_synth
                 #ts_gate
                 #validate_fn(&record)?;
+                #refuse_live_identity
                 #(#unique_checks_insert)*
                 #seq_claim
                 #(#fk_checks)*

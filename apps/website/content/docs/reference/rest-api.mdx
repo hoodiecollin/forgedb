@@ -14,7 +14,7 @@ For a model `Post`, the route base is the kebab-cased model name, under `/api`:
 | Method + Route | Purpose | Success | Errors |
 |---|---|---|---|
 | `GET /api/post` | List with filter/sort/paginate. | `200 {data, total, limit, offset}` | `400` unknown query parameter, sort field, or sort order |
-| `POST /api/post` | Create a record. | `201 {id}` | `409` unique/FK, `422` field constraint |
+| `POST /api/post` | Create a record. | `201 {id}` | `409` existing id/unique/FK, `422` field constraint |
 | `GET /api/post/{id}` | Fetch one by id. | `200 <record>` | `404` |
 | `PUT /api/post/{id}` | Replace the whole record. | `200` | `404`, `409`, `422` |
 | `DELETE /api/post/{id}` | Delete by id. | `204` | `404`, `409` (referenced by children) |
