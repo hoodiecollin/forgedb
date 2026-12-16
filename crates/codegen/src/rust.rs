@@ -8219,6 +8219,7 @@ impl RustGenerator {
                                         model: #mtag, field: #fname, target: #tname,
                                     }));
                                 }
+                                self.read_keys.insert((#tname, serde_json::to_vec(&__fk).unwrap_or_default()));
                             }
                         }
                     } else {
@@ -8228,6 +8229,7 @@ impl RustGenerator {
                                     model: #mtag, field: #fname, target: #tname,
                                 }));
                             }
+                            self.read_keys.insert((#tname, serde_json::to_vec(&record.#fk_field).unwrap_or_default()));
                         }
                     })
                 })
@@ -8423,6 +8425,7 @@ impl RustGenerator {
                             buffer: Vec::new(),
                             staged_unique_keys: std::collections::BTreeSet::new(),
                             released_unique_keys: std::collections::BTreeSet::new(),
+                            read_keys: std::collections::BTreeSet::new(),
                             #seq_init
                             pending_events: Vec::new(),
                             deferred_error: None,
@@ -8443,6 +8446,12 @@ impl RustGenerator {
                         for (__model, _kind, __id_bytes, _bytes, _del) in &__tx.buffer {
                             __ws_keys.push(
                                 __forgedb_ws_key(&[b"r", __model.as_bytes(), __id_bytes])
+                                    .into_boxed_slice(),
+                            );
+                        }
+                        for (__read_model, __read_id) in &__tx.read_keys {
+                            __ws_keys.push(
+                                __forgedb_ws_key(&[b"r", __read_model.as_bytes(), __read_id])
                                     .into_boxed_slice(),
                             );
                         }
@@ -8494,6 +8503,7 @@ impl RustGenerator {
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
                 released_unique_keys:
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
+                read_keys: std::collections::BTreeSet<(&'static str, Vec<u8>)>,
                 #seq_field
                 pending_events: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>)>,
                 deferred_error: Option<TxError>,
@@ -9899,6 +9909,7 @@ impl RustGenerator {
                             buffer: Vec::new(),
                             staged_unique_keys: std::collections::BTreeSet::new(),
                             released_unique_keys: std::collections::BTreeSet::new(),
+                            read_keys: std::collections::BTreeSet::new(),
                             #seq_init_coord
                             pending_events: Vec::new(),
                             deferred_error: None,
@@ -9922,6 +9933,13 @@ impl RustGenerator {
                                 b"r",
                                 __model.as_bytes(),
                                 __id_bytes,
+                            ]));
+                        }
+                        for (__read_model, __read_id) in &__tx.read_keys {
+                            __ws_keys.push(__forgedb_ws_key(&[
+                                b"r",
+                                __read_model.as_bytes(),
+                                __read_id,
                             ]));
                         }
                         for (__mtag, __fname, __ekey) in &__tx.staged_unique_keys {
