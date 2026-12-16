@@ -58,6 +58,7 @@ export const docsNav: NavGroup[] = [
       { title: "Live queries & change feed", href: "/docs/features/live-queries/" },
       { title: "Multi-tenancy & auth", href: "/docs/features/multi-tenancy/" },
       { title: "Backup & restore", href: "/docs/features/backup-restore/" },
+      { title: "Import & export", href: "/docs/features/import-export/" },
       { title: "Point-in-time reads", href: "/docs/features/snapshot-reads/" },
       { title: "Migrations", href: "/docs/features/migrations/" },
       { title: "Column projections", href: "/docs/features/projections/" },
