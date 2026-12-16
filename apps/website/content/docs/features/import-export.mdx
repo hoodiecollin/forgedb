@@ -1,0 +1,335 @@
+---
+title: "Import & export"
+description: "Loading existing rows into a ForgeDB app, reading them back out, and moving data from or to SQLite and Postgres through the generated REST API, the in-process bindings, or the generated Rust code."
+purpose: "orientation"
+---
+ForgeDB has no import or export command. You move data with a short program of your own that
+reads from one side and writes to the other through the code ForgeDB generated for your
+schema: the REST API and its client SDKs, the in-process bindings for Node/Bun, Python and Go,
+or the generated Rust database. This page shows each route, what it costs, and what it keeps.
+
+<Callout type="warning" title="No import command, no export command, no bulk endpoint">
+The `forgedb` CLI has no `import`, `export` or `dump` subcommand, and it reads no SQL dump,
+CSV or JSON file. The generated REST API creates one row per `POST /api/<model>`; there is no
+batch route. A [backup archive](/docs/features/backup-restore/) is not an export either: it
+holds ForgeDB's own column files, and only ForgeDB can read it.
+</Callout>
+
+## Pick a route
+
+| Route | When to use it | Write cost (measured) | Many-to-many links |
+|---|---|---|---|
+| REST API or a [client SDK](/docs/reference/typescript-sdk/) | The server is running and must stay up. | One disk flush per row: 2,500 creates took 11.4 s (about 4.6 ms per row). | Not available over REST. |
+| In-process binding (Node/Bun, Python, Go) | You can stop the server for the load. | One disk flush per row: about 4.1 ms per row. | `linkPostTag` / `link_post_tag` / `LinkPostTag`. |
+| Generated Rust with `db.transaction` | Large loads; you can stop the server and write Rust. | One flush per transaction: 10,003 rows took 0.50 s. | `db.link_post_tag`. |
+
+The times are from one macOS laptop with the default `fsync = "always"`, against the blog
+template from the [quickstart](/docs/quickstart/). The per-row cost is the disk flush that
+makes each acknowledged write crash-safe, so the REST and binding routes run at the same speed.
+Only a Rust transaction groups many rows under one flush (see
+[group commit](/docs/features/transactions-mvcc/)).
+
+Two limits apply to every route:
+
+- **One writer per data directory.** The in-process routes open the data directory
+  themselves, so the server must be stopped first. Opening a directory the server holds fails
+  with `another ForgeDB writer already has this data directory open`.
+- **Many-to-many links are not on the REST API.** A `[Tag]`/`[Post]` relation has no route,
+  and the relation field reads and writes as `null`. Load and read links through a binding or
+  Rust.
+
+## What a create keeps
+
+ForgeDB fills every `+` field (`+uuid`, `+timestamp`, `+u32`/`+u64`) when you leave it out.
+When you send one, it keeps your value:
+
+- **Ids.** Send `id` and the row keeps it, so UUID keys from the source survive and foreign keys
+  that point at them need no rewriting. Integer keys do not fit a `+uuid` field; map them to the
+  new ids as the examples below do.
+- **Timestamps.** Send `created_at` as an RFC 3339 string and the row keeps it, truncated to the
+  millisecond. Leave it out and the row gets the import time.
+- **Do not send an id that already exists.** Today the create replaces that row and returns
+  `201` instead of refusing it with `409`
+  ([#625](https://github.com/hoodiecollin/forgedb/issues/625)). Do not rely on this: make a
+  re-run skip the rows it already loaded.
+
+The generated `<Model>Create` types in the SDKs leave out the `+` fields. To send them from
+TypeScript, cast the object (`as UserCreate`), as the Postgres example does.
+
+Load parents before children. A foreign key must point at a row that already exists, or the
+create returns `409`.
+
+## Import from SQLite over REST
+
+This Bun script reads a SQLite file with `bun:sqlite` and writes each row through the
+generated TypeScript client. Source integer ids go into a map, and each post's author is
+looked up in it.
+
+```typescript
+import { Database } from "bun:sqlite";
+import { ForgeDBClient } from "./generated/types";
+
+const src = new Database(process.argv[2], { readonly: true });
+const db = new ForgeDBClient("http://localhost:3000");
+
+const userIds = new Map<number, string>();
+for (const u of src.query("SELECT * FROM users ORDER BY id").all() as any[]) {
+  const id = await db.createUser({
+    username: u.username,
+    email: u.email,
+    password_hash: u.password_hash,
+    posts: null,
+  });
+  userIds.set(u.id, id);
+}
+
+for (const p of src.query("SELECT * FROM posts ORDER BY id").all() as any[]) {
+  await db.createPost({
+    title: p.title,
+    slug: p.slug,
+    content: p.body,
+    published: p.published === 1,
+    published_at: p.published_at,
+    author: userIds.get(p.author_id)!,
+    tags: null,
+  });
+}
+```
+
+```bash
+bun import-sqlite.ts ./legacy.db
+```
+
+A failed row throws a `ForgeDBError` with the HTTP status: `422` for a field that breaks a
+constraint such as `@email`, `409` for a duplicate `&unique` value or a missing parent. Rows
+written before the failure stay written, so make the script safe to re-run by skipping rows
+that already exist.
+
+## Import from Postgres over REST
+
+The same script reads Postgres through Bun's built-in `SQL` client. Postgres returns
+`timestamptz` as a `Date`, so convert it with `toISOString()`. This version also keeps the
+source `created_at`.
+
+```typescript
+import { SQL } from "bun";
+import { ForgeDBClient, type UserCreate } from "./generated/types";
+
+const pg = new SQL(process.env.DATABASE_URL!);
+const db = new ForgeDBClient("http://localhost:3000");
+
+const userIds = new Map<number, string>();
+for (const u of await pg`SELECT * FROM users ORDER BY id`) {
+  const id = await db.createUser({
+    username: u.username,
+    email: u.email,
+    password_hash: u.password_hash,
+    created_at: u.created_at.toISOString(),
+    posts: null,
+  } as UserCreate);
+  userIds.set(u.id, id);
+}
+
+for (const p of await pg`SELECT * FROM posts ORDER BY id`) {
+  await db.createPost({
+    title: p.title,
+    slug: p.slug,
+    content: p.body,
+    published: p.published,
+    published_at: p.published_at?.toISOString() ?? null,
+    author: userIds.get(p.author_id)!,
+    tags: null,
+  });
+}
+
+await pg.close();
+```
+
+```bash
+DATABASE_URL=postgres://user:pass@localhost:5432/legacy bun import-postgres.ts
+```
+
+The Python, Rust and Go SDKs have the same `create_<model>` methods, so the script can be
+written in any of them.
+
+## Import in-process, with many-to-many links
+
+With the server stopped, the [Node/Bun binding](/docs/cli/generate/) opens the data directory
+directly. It is the route that can also load many-to-many links. Build the binding with
+`forgedb build`, then:
+
+```typescript
+import { Database } from "bun:sqlite";
+import { ForgeDb } from "./generated/napi";
+
+const src = new Database(process.argv[2], { readonly: true });
+const db = ForgeDb.open(process.argv[3]);
+const ids = { user: new Map(), post: new Map(), tag: new Map() };
+
+for (const u of src.query("SELECT * FROM users").all() as any[]) {
+  ids.user.set(u.id, db.createUser({
+    username: u.username,
+    email: u.email,
+    password_hash: u.password_hash,
+    created_at: u.created_at,
+  }));
+}
+for (const p of src.query("SELECT * FROM posts").all() as any[]) {
+  ids.post.set(p.id, db.createPost({
+    title: p.title,
+    slug: p.slug,
+    content: p.body,
+    published: p.published === 1,
+    published_at: p.published_at,
+    author: ids.user.get(p.author_id),
+  }));
+}
+for (const t of src.query("SELECT * FROM tags").all() as any[]) {
+  ids.tag.set(t.id, db.createTag({ name: t.name }));
+}
+for (const l of src.query("SELECT * FROM post_tags").all() as any[]) {
+  db.linkPostTag(ids.post.get(l.post_id), ids.tag.get(l.tag_id));
+}
+```
+
+```bash
+bun import-inprocess.ts ./legacy.db ./data
+```
+
+The Python binding has the same methods in `snake_case` (`create_user`, `link_post_tag`), and
+the Go binding in `PascalCase` (`InsertUser`, `LinkPostTag`).
+
+## Large imports: one flush per transaction
+
+The bindings flush once per row. For a large load, write the import in Rust against the
+generated database and wrap the rows in `db.transaction`, which flushes once at commit. Emit
+the database into your tree with [`[placement].rust_package`](/docs/config/placement/) and
+depend on it from a small binary crate. After reading the source rows into the generated
+`User` and `Post` types:
+
+```rust
+let user_ids = db.transaction(|tx| {
+    let mut ids = HashMap::new();
+    for (old_id, user) in users {
+        ids.insert(old_id, tx.create_user(user)?);
+    }
+    Ok(ids)
+})?;
+
+db.transaction(|tx| {
+    for (author_id, mut post) in posts {
+        post.author = user_ids[&author_id];
+        tx.create_post(post)?;
+    }
+    Ok(())
+})?;
+```
+
+Commit the parents before you stage the rows that point at them, as above: a child's foreign
+key is checked against committed rows
+([#626](https://github.com/hoodiecollin/forgedb/issues/626)). A transaction is all-or-nothing, so a bad row rolls back
+its whole batch. Batches of about a thousand rows load faster than one very large
+transaction.
+
+## Export over REST
+
+The list route returns at most 1,000 rows per page (`[server].page_max_limit`), so an export
+pages with `limit` and `offset`. To get a consistent copy while the app keeps writing, read
+`GET /snapshot` first and pass each model's watermark as `as_of`. Every page then reads the
+same [point-in-time snapshot](/docs/features/snapshot-reads/), and rows written during the
+export do not shift the pages.
+
+This script copies users and posts into a SQLite file:
+
+```typescript
+import { Database } from "bun:sqlite";
+
+const base = "http://localhost:3000";
+const out = new Database(process.argv[2], { create: true });
+out.run("CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email TEXT, password_hash TEXT, created_at TEXT)");
+out.run("CREATE TABLE posts (id TEXT PRIMARY KEY, title TEXT, slug TEXT, content TEXT, published INTEGER, published_at TEXT, created_at TEXT, updated_at TEXT, author TEXT REFERENCES users(id))");
+
+const { watermarks } = await (await fetch(`${base}/snapshot`)).json();
+
+async function* rows(model: string, watermark: number) {
+  for (let offset = 0; ; offset += 1000) {
+    const res = await fetch(`${base}/api/${model}?limit=1000&offset=${offset}&as_of=${watermark}`);
+    const page = await res.json();
+    yield* page.data;
+    if (offset + page.data.length >= page.total) return;
+  }
+}
+
+const insertUser = out.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?)");
+for await (const u of rows("user", watermarks.User)) {
+  insertUser.run(u.id, u.username, u.email, u.password_hash, u.created_at);
+}
+
+const insertPost = out.prepare("INSERT INTO posts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+for await (const p of rows("post", watermarks.Post)) {
+  insertPost.run(p.id, p.title, p.slug, p.content, p.published ? 1 : 0, p.published_at, p.created_at, p.updated_at, p.author);
+}
+```
+
+```bash
+bun export-sqlite.ts ./export.db
+```
+
+The model path segment is the kebab-cased model name (`/api/user`), and the `watermarks` keys
+are the model names as declared (`User`). Ids come out as UUID strings and timestamps as RFC
+3339 strings with microseconds.
+
+To write to Postgres instead, replace the SQLite writer with Bun's `SQL` client. Drop the
+relation fields that read as `null` (`posts`, `tags`) before inserting:
+
+```typescript
+import { SQL } from "bun";
+
+const pg = new SQL(process.env.DATABASE_URL!);
+await pg`CREATE TABLE users (id uuid PRIMARY KEY, username text, email text, password_hash text, created_at timestamptz)`;
+
+// inside the page loop:
+const rows = page.data.map(({ posts, ...u }: any) => u);
+if (rows.length) await pg`INSERT INTO users ${pg(rows)}`;
+```
+
+## Export in-process
+
+With the server stopped, the bindings read whole models directly: `allPost()` /
+`all_post()` / `AllPost()` return every live row, and `postTags(id)` / `post_tags(id)` /
+`PostTags(id)` return a post's linked tags, which the REST API cannot.
+
+For analytics, the bindings also export single columns in the Apache Arrow format: the Node/Bun
+and Python bindings have `<model><Field>Arrow()` / `<model>_<field>_arrow()` methods, and the
+Go binding has `Export<Model><Field>Arrow()`. Only fixed-width columns get one: `i32`, `i64`,
+`u32`, `u64`, `f64`, `timestamp`, `uuid`, and required foreign keys. Strings, booleans, decimals,
+JSON and nullable fields have no Arrow export.
+
+<DiveDeeper summary="why there is no generic import or export tool">
+
+A generic importer would have to read your schema at run time to know which columns exist and
+how to encode them. ForgeDB does not ship a library that does that: every schema-specific
+piece of code is generated per app. Your import script stays schema-specific because it calls
+generated, typed methods, and a schema change breaks it at compile or type-check time instead
+of during a load.
+
+The other tools that touch data do not cover this job. [`forgedb backup`](/docs/cli/backup/)
+copies ForgeDB's column files byte for byte and never decodes a row, so its archive is a
+restore point, not an interchange format. [`forgedb migrate`](/docs/features/migrations/)
+rewrites a ForgeDB data directory from one schema version to the next. Its authored
+transforms receive rows as JSON, but only rows already in ForgeDB, never rows from another
+database.
+
+</DiveDeeper>
+
+## Limits
+
+- No `import`, `export` or `dump` command, and no reader for SQL dumps, CSV or JSON files.
+- No bulk or batch REST endpoint. Each REST create is one request and one disk flush.
+- The bindings have no transaction method, so each binding create is one disk flush. Only
+  Rust `db.transaction` groups rows under one flush.
+- Many-to-many links cannot be written or read over REST.
+- The in-process routes need the server stopped: one writer per data directory.
+- A create with an id that already exists replaces the row rather than returning `409`
+  ([#625](https://github.com/hoodiecollin/forgedb/issues/625)).
+- Arrow export covers fixed-width columns only.

@@ -8,6 +8,10 @@ append-only, taking one never pauses writes and never captures a half-written ro
 `forgedb` CLI is schema-blind — it copies opaque column bytes and never reads your `.forge`
 schema.
 
+An archive is a restore point for ForgeDB, not an export: no other database can read it. To
+move rows to or from SQLite, Postgres or another store, see
+[Import & export](/docs/features/import-export/).
+
 ## Full snapshots
 
 ```bash
