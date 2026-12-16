@@ -48,8 +48,10 @@ When you send one, it keeps your value:
   new ids as the examples below do.
 - **Timestamps.** Send `created_at` as an RFC 3339 string and the row keeps it, truncated to the
   millisecond. Leave it out and the row gets the import time.
-- **An id that already exists replaces that row.** The create returns `201`, not `409`, so a
-  re-run that sends the same ids overwrites rows instead of adding duplicates.
+- **Do not send an id that already exists.** Today the create replaces that row and returns
+  `201` instead of refusing it with `409`
+  ([#625](https://github.com/hoodiecollin/forgedb/issues/625)). Do not rely on this: make a
+  re-run skip the rows it already loaded.
 
 The generated `<Model>Create` types in the SDKs leave out the `+` fields. To send them from
 TypeScript, cast the object (`as UserCreate`), as the Postgres example does.
@@ -100,8 +102,8 @@ bun import-sqlite.ts ./legacy.db
 
 A failed row throws a `ForgeDBError` with the HTTP status: `422` for a field that breaks a
 constraint such as `@email`, `409` for a duplicate `&unique` value or a missing parent. Rows
-written before the failure stay written, so make the script safe to re-run (send ids, or skip
-rows that already exist).
+written before the failure stay written, so make the script safe to re-run by skipping rows
+that already exist.
 
 ## Import from Postgres over REST
 
@@ -224,7 +226,8 @@ db.transaction(|tx| {
 ```
 
 Commit the parents before you stage the rows that point at them, as above: a child's foreign
-key is checked against committed rows. A transaction is all-or-nothing, so a bad row rolls back
+key is checked against committed rows
+([#626](https://github.com/hoodiecollin/forgedb/issues/626)). A transaction is all-or-nothing, so a bad row rolls back
 its whole batch. Batches of about a thousand rows load faster than one very large
 transaction.
 
@@ -327,5 +330,6 @@ database.
   Rust `db.transaction` groups rows under one flush.
 - Many-to-many links cannot be written or read over REST.
 - The in-process routes need the server stopped: one writer per data directory.
-- A create with an id that already exists replaces the row rather than returning `409`.
+- A create with an id that already exists replaces the row rather than returning `409`
+  ([#625](https://github.com/hoodiecollin/forgedb/issues/625)).
 - Arrow export covers fixed-width columns only.
