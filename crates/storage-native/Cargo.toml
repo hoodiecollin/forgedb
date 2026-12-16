@@ -1,6 +1,6 @@
 [package]
 name = "forgedb-storage-native"
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 description = "Native (positional file I/O) columnar storage backend for ForgeDB. Re-exported by the `forgedb-storage` facade."
@@ -11,7 +11,7 @@ categories = ["database"]
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-forgedb-wal = { path = "../wal", version = "0.2.0" }
+forgedb-wal = { path = "../wal", version = "0.2.4" }
 uuid = { version = "1.6", features = ["v4"] }
 fs2 = "0.4"
 libc = "0.2.186"
