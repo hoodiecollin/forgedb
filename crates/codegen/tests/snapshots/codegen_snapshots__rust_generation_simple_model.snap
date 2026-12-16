@@ -375,6 +375,17 @@ impl UserStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: User) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "User",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: User) -> Result<Uuid, ValidationError> {
         validate_user(&record)?;
         {
             let __uk: String = {
@@ -700,7 +711,7 @@ impl UserStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: User = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: User = serde_json::from_slice(bytes)
@@ -2002,6 +2013,27 @@ impl<'db> TxHandle<'db> {
         }
         validate_user(&record)?;
         {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "User" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_user(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "User",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        {
             let __uk: String = {
                 {
                     let __v = &(record.email);
@@ -2399,6 +2431,14 @@ impl ConcurrentTxHandle {
             record.id = Uuid::new_v4();
         }
         validate_user(&record)?;
+        if self.get_user(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "User",
+                    field: "id",
+                }),
+            );
+        }
         {
             let __uk: String = {
                 {

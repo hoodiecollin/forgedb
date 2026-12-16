@@ -237,7 +237,7 @@ async fn get_user(
         (status = 201, description = "Create new User", body = User),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )
