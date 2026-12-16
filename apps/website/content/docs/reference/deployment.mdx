@@ -22,10 +22,18 @@ directory, and serves the REST + WebSocket API plus the operational routes.
 |---|---|---|
 | `FORGEDB_HOST` | `127.0.0.1` | Bind host — set `0.0.0.0` in a container. |
 | `FORGEDB_PORT` | `3000` | Bind port. |
-| `FORGEDB_DATA` | `data` | Data directory (the per-tenant root). |
+| `FORGEDB_DATA` | `data` | Data directory (the per-tenant root). Relative paths resolve against the working directory. |
 | `FORGEDB_TENANT` | *(unset)* | Tenant this process serves → opens `<FORGEDB_DATA>/<tenant>`. |
 | `RUST_LOG` | `info` | Log level filter (`tracing-subscriber` env-filter). |
 | `FORGEDB_LOG_FORMAT` | *(text)* | Set `json` for machine-parseable log lines. |
+| `FORGEDB_SHUTDOWN_TIMEOUT` | `0` | Seconds to drain in-flight requests after `SIGINT`/`SIGTERM` before forcing exit. `0` waits without a limit. |
+| `FORGEDB_CORS_ORIGINS` | *(unset)* | Comma-separated origins allowed to call the API from a browser, or a single `*`. Unset adds no CORS layer, so browsers block cross-origin calls. An invalid value stops the server at startup. |
+
+<Callout type="warning" title="The server refuses a data directory inside the build cache">
+If the resolved data directory is under `$FORGEDB_HOME` (default `~/.forgedb`), the server
+exits at startup with an error. The build cache can be deleted at any time, and the database
+would go with it. Run from your project directory or set an absolute `FORGEDB_DATA`.
+</Callout>
 
 ### JWT tenant guard
 
@@ -53,17 +61,19 @@ exact exports.
 
 ## Operational routes (no auth)
 
-Three ops routes sit **outside** the JWT guard so load balancers and Kubernetes probes
+Four ops routes sit **outside** the JWT guard so load balancers and Kubernetes probes
 reach them without a token:
 
 | Route | Response | Use |
 |---|---|---|
 | `GET /health` | `{"status":"ok"}` | Liveness — never touches the DB. |
 | `GET /ready` | `{"status":"ready"}` | Readiness — acquires a read lock. |
-| `GET /metrics` | per-model row counts | Minimal JSON scrape (not Prometheus text in v1). |
+| `GET /metrics` | `model_count`, `total_rows`, `rows_per_model` | Minimal JSON scrape (not Prometheus text). `[server].metrics = false` removes the route. |
+| `GET /snapshot` | `{"watermarks": {"<Model>": <n>}}` | Current per-model watermarks, for `?as_of=` reads. |
 
 Point your liveness probe at `/health` and your readiness probe at `/ready`. Full route
-list: [Generated REST API](/docs/reference/rest-api/).
+list: [Generated REST API](/docs/reference/rest-api/). The `/metrics` switch is in
+[`[server]`](/docs/config/server/).
 
 ## Containers
 
@@ -100,9 +110,11 @@ are present as commented environment entries — uncomment what you need.
 
 ## Graceful shutdown
 
-The server installs a `tracing` subscriber and drains in-flight requests on
-`SIGINT`/`SIGTERM` (`axum::serve(..).with_graceful_shutdown`), so a container stop or
-`Ctrl-C` never severs a connection mid-write.
+On `SIGINT` or `SIGTERM` the server stops accepting connections and drains in-flight
+requests (`axum::serve(..).with_graceful_shutdown`), so a container stop or `Ctrl-C` does
+not sever a connection mid-write. By default the drain has no time limit. Set
+`FORGEDB_SHUTDOWN_TIMEOUT` to bound it: once that many seconds pass after the signal, the
+process exits even if a request is still open.
 
 ## The single-writer contract
 
