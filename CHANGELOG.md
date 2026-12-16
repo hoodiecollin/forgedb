@@ -6,6 +6,33 @@ commits with [git-cliff](https://git-cliff.org); do not edit it by hand — run
 `make changelog`. The format follows [Keep a Changelog](https://keepachangelog.com),
 and the project honors [Semantic Versioning](https://semver.org) per `docs/SEMVER.md`.
 
+## [0.6.0] - 2026-12-16
+
+> **Breaking release — upgrading needs action.** Required migration steps are in
+> [docs/UPGRADING.md](https://github.com/hoodiecollin/forgedb/blob/main/docs/UPGRADING.md).
+
+### Breaking changes
+
+- **build:** **breaking:** The browser target is removed: no `[wasm]` table, no read replica, no `/replicate` endpoint, and `forgedb-storage-web` is no longer published ([#593](https://github.com/hoodiecollin/forgedb/issues/593))
+- **auth:** **breaking:** Reject a token missing a configured iss or aud; `[auth] allow_missing_issuer` and `allow_missing_audience` restore the old behavior ([#614](https://github.com/hoodiecollin/forgedb/issues/614))
+- **api:** **breaking:** Unknown query keys, an unrecognised `?order=` value and a list query that names no field are a 400; `[server].allow_unknown_query_params` relaxes the key check ([#508](https://github.com/hoodiecollin/forgedb/issues/508))
+- **codegen:** **breaking:** Composite fixed values are written in a stated encoding (engine generation 3); run `forgedb migrate engine` on every data directory ([#267](https://github.com/hoodiecollin/forgedb/issues/267))
+
+### Features
+
+- **cli:** `--tenant` and `--all-tenants` for compact and backup ([#365](https://github.com/hoodiecollin/forgedb/issues/365))
+- **codegen:** A one-byte `bool?`, and a one-byte nullable enum up to 255 variants ([#267](https://github.com/hoodiecollin/forgedb/issues/267))
+
+### Bug Fixes
+
+- **codegen:** The generated handler accepts the body the generated openapi.json documents ([#286](https://github.com/hoodiecollin/forgedb/issues/286))
+- **codegen:** Derive the TS and OpenAPI create shape from server-synthesized fields ([#259](https://github.com/hoodiecollin/forgedb/issues/259))
+- **codegen:** Refuse a composite type with no stated encoding instead of using raw memory ([#267](https://github.com/hoodiecollin/forgedb/issues/267))
+- **auth:** Validate the nbf claim ([#605](https://github.com/hoodiecollin/forgedb/issues/605))
+- **wal:** Return an error, not a panic, for a record too short to hold an operation type ([#604](https://github.com/hoodiecollin/forgedb/issues/604))
+- **migrate:** Keep the recorded lineage on a no-change create ([#606](https://github.com/hoodiecollin/forgedb/issues/606))
+- **backup:** Refuse an incremental whose base is at another engine generation
+
 ## [0.5.0] - 2026-08-26
 
 > **Breaking release — upgrading needs action.** Required migration steps are in
