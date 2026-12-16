@@ -33,9 +33,27 @@ Badge {
   holder: ?Member @on_delete(set_null)
   label: string
 }
+
+Board {
+  id: +uuid
+  name: string
+}
+
+Article {
+  id: +uuid
+  board: *Board @on_delete(cascade)
+  title: string
+  labels: [Label]
+}
+
+Label {
+  id: +uuid
+  name: string
+  articles: [Article]
+}
 "#;
 
-const CASES: usize = 5;
+const CASES: usize = 6;
 
 static BUILD: OnceLock<Result<(PathBuf, PathBuf), String>> = OnceLock::new();
 static FINISHED: AtomicUsize = AtomicUsize::new(0);
@@ -101,6 +119,13 @@ fn a_transaction_update_writes_the_row_named_by_its_id_argument() {
 #[ignore = "compiles a generated crate; run with --ignored"]
 fn a_transaction_update_of_a_deleted_row_returns_false() {
     run_case("update_deleted");
+}
+
+// REGRESSION(#644): a committed transaction delete must remove the row's many-to-many links
+#[test]
+#[ignore = "compiles a generated crate; run with --ignored"]
+fn a_transaction_delete_removes_many_to_many_links_at_commit() {
+    run_case("m2m_unlink");
 }
 
 const DRIVER: &str = r##"mod database;
@@ -461,6 +486,82 @@ fn update_deleted(dir: &Path) {
     check("transaction_concurrent: and both rows stay deleted", matches!(state, Ok((true, true))), format!("{state:?}"));
 }
 
+fn board(name: &str) -> Board {
+    Board { id: Uuid::nil(), name: name.to_string() }
+}
+
+fn article(board: Uuid, title: &str) -> Article {
+    Article { id: Uuid::nil(), board, title: title.to_string(), labels: () }
+}
+
+fn label(name: &str) -> Label {
+    Label { id: Uuid::nil(), name: name.to_string(), articles: () }
+}
+
+fn m2m_unlink(dir: &Path) {
+    {
+        let mut db = Database::open_at(dir.join("tx"));
+        let b = db.create_board(board("b")).unwrap();
+        let a1 = db.create_article(article(b, "a1")).unwrap();
+        let a2 = db.create_article(article(b, "a2")).unwrap();
+        let l1 = db.create_label(label("l1")).unwrap();
+        let l2 = db.create_label(label("l2")).unwrap();
+        let _ = db.link_article_label(a1, l1);
+        let _ = db.link_article_label(a1, l2);
+        let _ = db.link_article_label(a2, l2);
+
+        let out = db.transaction(|tx| {
+            check("a linked row is deleted inside the transaction", tx.delete_article(a1), String::new());
+            Err::<(), _>(TxError::Conflict)
+        });
+        check("a transaction that deletes a linked row and rolls back fails", out.is_err(), format!("{out:?}"));
+        check("and the rolled-back delete leaves the row's links", db.article_labels(a1).len() == 2, format!("{:?}", db.article_labels(a1)));
+        check("and the other side's links", db.label_articles(l1).len() == 1, format!("{:?}", db.label_articles(l1)));
+
+        let out = db.transaction(|tx| Ok(tx.delete_article(a1)));
+        check("a transaction deletes a linked row", matches!(out, Ok(true)), format!("{out:?}"));
+        check("and the commit removes its links", db.article_labels(a1).is_empty(), format!("{:?}", db.article_labels(a1)));
+        check("and from the other side", db.label_articles(l1).is_empty(), format!("{:?}", db.label_articles(l1)));
+        check("and leaves other rows' links", db.label_articles(l2).iter().map(|a| a.id).collect::<Vec<_>>() == [a2], format!("{:?}", db.label_articles(l2)));
+
+        let out = db.transaction(|tx| Ok(tx.delete_label(l2)));
+        check("a transaction deletes a row on the right side of a link", matches!(out, Ok(true)), format!("{out:?}"));
+        check("and the commit removes its links", db.label_articles(l2).is_empty(), format!("{:?}", db.label_articles(l2)));
+        check("and from the other side", db.article_labels(a2).is_empty(), format!("{:?}", db.article_labels(a2)));
+
+        let l3 = db.create_label(label("l3")).unwrap();
+        let _ = db.link_article_label(a2, l3);
+        let out = db.transaction(|tx| Ok(tx.delete_board(b)));
+        check("a transaction cascades a delete onto a linked row", matches!(out, Ok(true)) && db.article.get(a2).is_none(), format!("{out:?}"));
+        check("and the commit removes the cascaded row's links", db.article_labels(a2).is_empty() && db.label_articles(l3).is_empty(), format!("{:?} {:?}", db.article_labels(a2), db.label_articles(l3)));
+    }
+
+    let path = dir.join("concurrent");
+    let (a1, a2, l1, l2) = {
+        let mut db = Database::open_at(path.clone());
+        let b = db.create_board(board("b")).unwrap();
+        let a1 = db.create_article(article(b, "a1")).unwrap();
+        let a2 = db.create_article(article(b, "a2")).unwrap();
+        let l1 = db.create_label(label("l1")).unwrap();
+        let l2 = db.create_label(label("l2")).unwrap();
+        let _ = db.link_article_label(a1, l1);
+        let _ = db.link_article_label(a2, l2);
+        db.commit().unwrap();
+        let shared = db.shared();
+        let rolled_back = shared.transaction_concurrent(0, |tx| {
+            tx.delete_article(a1);
+            Err::<(), _>(TxError::Conflict)
+        });
+        check("transaction_concurrent: a delete that rolls back fails", rolled_back.is_err(), format!("{rolled_back:?}"));
+        let out = shared.transaction_concurrent(0, |tx| Ok(tx.delete_board(b)));
+        check("transaction_concurrent: a cascading delete of linked rows commits", matches!(out, Ok(true)), format!("{out:?}"));
+        (a1, a2, l1, l2)
+    };
+    let db = Database::open_at(path);
+    check("transaction_concurrent: the commit removes the cascaded rows' links", db.article_labels(a1).is_empty() && db.article_labels(a2).is_empty(), format!("{:?} {:?}", db.article_labels(a1), db.article_labels(a2)));
+    check("transaction_concurrent: and from the other side", db.label_articles(l1).is_empty() && db.label_articles(l2).is_empty(), format!("{:?} {:?}", db.label_articles(l1), db.label_articles(l2)));
+}
+
 fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("data dir"));
     let case = std::env::args().nth(2).expect("case");
@@ -470,6 +571,7 @@ fn main() {
         "concurrent_parent" => concurrent_parent(&dir),
         "update_id" => update_id(&dir),
         "update_deleted" => update_deleted(&dir),
+        "m2m_unlink" => m2m_unlink(&dir),
         other => panic!("unknown case {other}"),
     }
     let failures = unsafe { FAILURES };
