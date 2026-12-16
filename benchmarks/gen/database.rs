@@ -400,6 +400,17 @@ impl UserStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: User) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "User",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: User) -> Result<Uuid, ValidationError> {
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -743,7 +754,7 @@ impl UserStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: User = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: User = serde_json::from_slice(bytes)
@@ -2111,6 +2122,17 @@ impl PostStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Post) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Post",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Post) -> Result<Uuid, ValidationError> {
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -2550,7 +2572,7 @@ impl PostStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Post = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Post = serde_json::from_slice(bytes)
@@ -4226,6 +4248,17 @@ impl TagStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Tag) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Tag",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Tag) -> Result<Uuid, ValidationError> {
         validate_tag(&record)?;
         {
             let __uk: String = {
@@ -4527,7 +4560,7 @@ impl TagStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Tag = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Tag = serde_json::from_slice(bytes)
@@ -5951,6 +5984,17 @@ impl MetricStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Metric) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Metric",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Metric) -> Result<Uuid, ValidationError> {
         #[allow(unused_mut)]
         let mut record = record;
         record.recorded_at = record.recorded_at.floor_to_micros(1000);
@@ -6450,7 +6494,7 @@ impl MetricStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Metric = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Metric = serde_json::from_slice(bytes)
@@ -9161,6 +9205,17 @@ impl DocStorage {
         self.broker = broker;
     }
     pub fn insert(&mut self, record: Doc) -> Result<Uuid, ValidationError> {
+        if let Some(&__existing) = self.id_to_row.get(&record.id) {
+            if !self.tombstones.is_deleted(__existing).unwrap_or(false) {
+                return Err(ValidationError::Unique {
+                    model: "Doc",
+                    field: "id",
+                });
+            }
+        }
+        self.__insert_row(record)
+    }
+    fn __insert_row(&mut self, record: Doc) -> Result<Uuid, ValidationError> {
         validate_doc(&record)?;
         let row_index = self.row_count;
         let id = record.id;
@@ -9368,7 +9423,7 @@ impl DocStorage {
             forgedb_changefeed::ChangeKind::Inserted => {
                 let record: Doc = serde_json::from_slice(bytes)
                     .map_err(|e| ApplyError::Decode(e.to_string()))?;
-                self.insert(record)?;
+                self.__insert_row(record)?;
             }
             forgedb_changefeed::ChangeKind::Updated => {
                 let record: Doc = serde_json::from_slice(bytes)
@@ -11616,6 +11671,27 @@ impl<'db> TxHandle<'db> {
         }
         validate_user(&record)?;
         {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "User" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_user(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "User",
+                        field: "id",
+                    }),
+                );
+            }
+        }
+        {
             let __uk: String = {
                 {
                     let __v = &(record.email);
@@ -11781,6 +11857,27 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_post(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Post" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_post(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Post",
+                        field: "id",
+                    }),
+                );
+            }
+        }
         if self.get_user(record.author).is_none() {
             return Err(
                 TxError::Validation(ValidationError::DanglingReference {
@@ -11880,6 +11977,27 @@ impl<'db> TxHandle<'db> {
             record.id = Uuid::new_v4();
         }
         validate_tag(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Tag" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_tag(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Tag",
+                        field: "id",
+                    }),
+                );
+            }
+        }
         {
             let __uk: String = {
                 {
@@ -12030,6 +12148,27 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_metric(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Metric" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_metric(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Metric",
+                        field: "id",
+                    }),
+                );
+            }
+        }
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -12111,6 +12250,27 @@ impl<'db> TxHandle<'db> {
             record.id = Uuid::new_v4();
         }
         validate_doc(&record)?;
+        {
+            let __probe = serde_json::to_vec(&record.id).unwrap_or_default();
+            let __staged_live = self
+                .pending_events
+                .iter()
+                .rev()
+                .find(|__e| __e.0 == "Doc" && __e.2 == __probe)
+                .map(|__e| !matches!(__e.1, forgedb_changefeed::ChangeKind::Deleted));
+            let __live = match __staged_live {
+                Some(__l) => __l,
+                None => self.get_doc(record.id).is_some(),
+            };
+            if __live {
+                return Err(
+                    TxError::Validation(ValidationError::Unique {
+                        model: "Doc",
+                        field: "id",
+                    }),
+                );
+            }
+        }
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -12541,6 +12701,14 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_user(&record)?;
+        if self.get_user(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "User",
+                    field: "id",
+                }),
+            );
+        }
         {
             let __uk: String = {
                 {
@@ -12758,6 +12926,14 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_post(&record)?;
+        if self.get_post(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Post",
+                    field: "id",
+                }),
+            );
+        }
         if self.get_user(record.author).is_none() {
             return Err(
                 TxError::Validation(ValidationError::DanglingReference {
@@ -12900,6 +13076,14 @@ impl ConcurrentTxHandle {
             record.id = Uuid::new_v4();
         }
         validate_tag(&record)?;
+        if self.get_tag(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Tag",
+                    field: "id",
+                }),
+            );
+        }
         {
             let __uk: String = {
                 {
@@ -13088,6 +13272,14 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_metric(&record)?;
+        if self.get_metric(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Metric",
+                    field: "id",
+                }),
+            );
+        }
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -13212,6 +13404,14 @@ impl ConcurrentTxHandle {
             record.id = Uuid::new_v4();
         }
         validate_doc(&record)?;
+        if self.get_doc(record.id).is_some() {
+            return Err(
+                TxError::Validation(ValidationError::Unique {
+                    model: "Doc",
+                    field: "id",
+                }),
+            );
+        }
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
