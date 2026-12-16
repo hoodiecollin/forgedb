@@ -7827,6 +7827,22 @@ impl RustGenerator {
             tx_methods.push(Self::generate_txn_model_methods(model, schema));
         }
 
+        let unlink_arms = Self::txn_commit_unlink_arms(schema, &tx_models, &quote! { self.db });
+        let commit_unlinks = if unlink_arms.is_empty() {
+            quote! {}
+        } else {
+            quote! {
+                for (__model, __kind, __id_bytes, _row, _bytes) in &self.pending_events {
+                    if matches!(__kind, forgedb_changefeed::ChangeKind::Deleted) {
+                        match *__model {
+                            #(#unlink_arms)*
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        };
+
         let mark_methods: Vec<_> = tx_models
             .iter()
             .map(|m| {
@@ -7911,6 +7927,7 @@ impl RustGenerator {
                             _ => {}
                         }
                     }
+                    #commit_unlinks
                     for (__model, __kind, _id_bytes, __row, __bytes) in std::mem::take(&mut self.pending_events) {
                         self.db.changefeed.emit(__model, __row, __kind);
                         if let Some(__broker) = &self.db.broker {
@@ -8153,6 +8170,23 @@ impl RustGenerator {
                 }
             })
             .collect();
+
+        let concurrent_unlink_arms =
+            Self::txn_commit_unlink_arms(schema, &tx_models, &quote! { self });
+        let concurrent_unlinks = if concurrent_unlink_arms.is_empty() {
+            quote! {}
+        } else {
+            quote! {
+                for (__model_tag, _kind, __id_bytes, _bytes, __deleted) in &buffer {
+                    if *__deleted {
+                        match *__model_tag {
+                            #(#concurrent_unlink_arms)*
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        };
 
         let mut concurrent_model_methods: Vec<TokenStream> = Vec::new();
         for model in &tx_models {
@@ -8584,6 +8618,7 @@ impl RustGenerator {
                             _ => {}
                         }
                     }
+                    #concurrent_unlinks
                     let mut __row_index_pairs: Vec<(Vec<u8>, u64)> = Vec::with_capacity(__staged_events.len());
                     for (__model, __kind, __row, __bytes) in __staged_events {
                         __row_index_pairs.push((__model.as_bytes().to_vec(), __row as u64));
@@ -8781,6 +8816,41 @@ impl RustGenerator {
                         self.released_unique_keys.insert(__released);
                     }
                 }
+            })
+            .collect()
+    }
+
+    fn txn_commit_unlink_arms(
+        schema: &Schema,
+        tx_models: &[&forgedb_parser::Model],
+        db: &TokenStream,
+    ) -> Vec<TokenStream> {
+        let m2m = Self::valid_m2m(schema);
+        tx_models
+            .iter()
+            .filter_map(|model| {
+                let mut unlinks: Vec<TokenStream> = Vec::new();
+                for m in &m2m {
+                    let junction = Self::junction_field_ident(m);
+                    if m.model1 == model.name {
+                        unlinks.push(quote! { #db.#junction.unlink_all_left(__id); });
+                    }
+                    if m.model2 == model.name {
+                        unlinks.push(quote! { #db.#junction.unlink_all_right(__id); });
+                    }
+                }
+                if unlinks.is_empty() {
+                    return None;
+                }
+                let tag = model.name.as_str();
+                let id_type = Self::id_type_tokens(schema, model);
+                Some(quote! {
+                    #tag => {
+                        if let Ok(__id) = serde_json::from_slice::<#id_type>(__id_bytes) {
+                            #(#unlinks)*
+                        }
+                    }
+                })
             })
             .collect()
     }

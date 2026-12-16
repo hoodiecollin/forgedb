@@ -5561,6 +5561,23 @@ impl<'db> TxHandle<'db> {
                 _ => {}
             }
         }
+        for (__model, __kind, __id_bytes, _row, _bytes) in &self.pending_events {
+            if matches!(__kind, forgedb_changefeed::ChangeKind::Deleted) {
+                match *__model {
+                    "Post" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.db.post_tag_link.unlink_all_left(__id);
+                        }
+                    }
+                    "Tag" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.db.post_tag_link.unlink_all_right(__id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         for (__model, __kind, _id_bytes, __row, __bytes) in std::mem::take(
             &mut self.pending_events,
         ) {
@@ -6554,6 +6571,23 @@ impl Database {
                     self.tag.run_deferred_maintenance();
                 }
                 _ => {}
+            }
+        }
+        for (__model_tag, _kind, __id_bytes, _bytes, __deleted) in &buffer {
+            if *__deleted {
+                match *__model_tag {
+                    "Post" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.post_tag_link.unlink_all_left(__id);
+                        }
+                    }
+                    "Tag" => {
+                        if let Ok(__id) = serde_json::from_slice::<Uuid>(__id_bytes) {
+                            self.post_tag_link.unlink_all_right(__id);
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
         let mut __row_index_pairs: Vec<(Vec<u8>, u64)> = Vec::with_capacity(
