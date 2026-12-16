@@ -1985,6 +1985,7 @@ pub struct TxHandle<'db> {
     >,
     staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    deferred_error: Option<TxError>,
     committed: bool,
 }
 impl<'db> TxHandle<'db> {
@@ -1996,6 +1997,7 @@ impl<'db> TxHandle<'db> {
             pending_events: Vec::new(),
             staged_rows: std::collections::HashMap::new(),
             staged_unique_keys: std::collections::BTreeSet::new(),
+            deferred_error: None,
             committed: false,
         }
     }
@@ -2138,9 +2140,30 @@ impl<'db> TxHandle<'db> {
         Ok(true)
     }
     pub fn delete_user(&mut self, id: Uuid) -> bool {
+        match self.__delete_user_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_user_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "User",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_user(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         self.__mark_user();
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
@@ -2155,7 +2178,7 @@ impl<'db> TxHandle<'db> {
                 __row,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_user(&self, id: Uuid) -> Option<User> {
         if !self.staged_rows.is_empty() {
@@ -2196,6 +2219,11 @@ impl<'db> TxHandle<'db> {
         __rows
     }
     pub fn commit(mut self) -> Result<(), TxError> {
+        if let Some(__e) = self.deferred_error.take() {
+            self.rollback_internal();
+            self.committed = true;
+            return Err(__e);
+        }
         let mut __journal: Vec<(String, u64)> = Vec::new();
         let __touched: Vec<&'static str> = self.marks.keys().copied().collect();
         for __tag in &__touched {
@@ -2324,7 +2352,12 @@ impl Database {
             };
             let mut tx = TxHandle::begin(self);
             let __out = f(&mut tx);
-            let __val = match __out {
+            let __val = match __out
+                .and_then(|v| match tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                })
+            {
                 Ok(v) => v,
                 Err(e) => {
                     tx.rollback();
@@ -2389,8 +2422,13 @@ impl SharedDatabase {
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
+                deferred_error: None,
             };
-            let __out = f(&mut __tx);
+            let __out = f(&mut __tx)
+                .and_then(|v| match __tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                });
             let __val = match __out {
                 Ok(v) => v,
                 Err(e) => {
@@ -2459,6 +2497,7 @@ pub struct ConcurrentTxHandle {
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>),
     >,
+    deferred_error: Option<TxError>,
 }
 impl ConcurrentTxHandle {
     pub fn create_user(&mut self, mut record: User) -> Result<Uuid, TxError> {
@@ -2594,9 +2633,30 @@ impl ConcurrentTxHandle {
         Ok(true)
     }
     pub fn delete_user(&mut self, id: Uuid) -> bool {
+        match self.__delete_user_cascade(id, 0) {
+            Ok(__deleted) => __deleted,
+            Err(__e) => {
+                self.deferred_error.get_or_insert(__e);
+                false
+            }
+        }
+    }
+    fn __delete_user_cascade(
+        &mut self,
+        id: Uuid,
+        __depth: u32,
+    ) -> Result<bool, TxError> {
+        if __depth > MAX_CASCADE_DEPTH {
+            return Err(
+                TxError::Validation(ValidationError::ReferencedByChildren {
+                    model: "User",
+                    field: "on_delete cascade depth exceeded",
+                }),
+            );
+        }
         let record = match self.get_user(id) {
             Some(r) => r,
-            None => return false,
+            None => return Ok(false),
         };
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -2615,7 +2675,7 @@ impl ConcurrentTxHandle {
                 __id_bytes,
                 __bytes,
             ));
-        true
+        Ok(true)
     }
     pub fn get_user(&self, id: Uuid) -> Option<User> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
@@ -2813,8 +2873,13 @@ impl CoordinatedDatabase {
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
+                deferred_error: None,
             };
-            let __out = f(&mut __tx);
+            let __out = f(&mut __tx)
+                .and_then(|v| match __tx.deferred_error.take() {
+                    Some(e) => Err(e),
+                    None => Ok(v),
+                });
             let __val = match __out {
                 Ok(v) => v,
                 Err(e) => {

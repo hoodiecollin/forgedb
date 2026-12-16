@@ -7857,6 +7857,7 @@ impl RustGenerator {
                 staged_unique_keys:
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
                 #seq_field
+                deferred_error: Option<TxError>,
                 committed: bool,
             }
 
@@ -7870,6 +7871,7 @@ impl RustGenerator {
                         staged_rows: std::collections::HashMap::new(),
                         staged_unique_keys: std::collections::BTreeSet::new(),
                         #seq_init
+                        deferred_error: None,
                         committed: false,
                     }
                 }
@@ -7879,6 +7881,11 @@ impl RustGenerator {
                 #(#tx_methods)*
 
                 pub fn commit(mut self) -> Result<(), TxError> {
+                    if let Some(__e) = self.deferred_error.take() {
+                        self.rollback_internal();
+                        self.committed = true;
+                        return Err(__e);
+                    }
                     let mut __journal: Vec<(String, u64)> = Vec::new();
                     let __touched: Vec<&'static str> = self.marks.keys().copied().collect();
                     for __tag in &__touched {
@@ -7996,7 +8003,10 @@ impl RustGenerator {
                         };
                         let mut tx = TxHandle::begin(self);
                         let __out = f(&mut tx);
-                        let __val = match __out {
+                        let __val = match __out.and_then(|v| match tx.deferred_error.take() {
+                            Some(e) => Err(e),
+                            None => Ok(v),
+                        }) {
                             Ok(v) => v,
                             Err(e) => {
                                 tx.rollback();
@@ -8268,6 +8278,57 @@ impl RustGenerator {
                 })
                 .collect();
 
+            let cascade_fn = format_ident!("__delete_{}_cascade", snake);
+            let (restrict_checks, cascade_mutations) = Self::txn_on_delete_steps(
+                schema,
+                model,
+                &|child, cfield, optional| {
+                    let child_tag = child.name.as_str();
+                    let child_model = format_ident!("{}", child.name);
+                    let child_storage = format_ident!("{}", Self::to_snake_case(&child.name));
+                    let pred = Self::txn_child_predicate(cfield, optional);
+                    if !child.has_identity() {
+                        return quote! {
+                            {
+                                let __db = self.inner.read().unwrap();
+                                __db.#child_storage.all().into_iter().filter(|__c| #pred).collect::<Vec<_>>()
+                            }
+                        };
+                    }
+                    let child_id = Self::id_field_ident(child);
+                    let fk_probe_at = format_ident!("find_by_{}_at", cfield.name);
+                    let probe_arg = Self::fk_probe_arg(schema, &model.name, !optional);
+                    quote! {
+                        {
+                            let mut __found: Vec<#child_model> = Vec::new();
+                            let mut __seen: std::collections::HashSet<&Vec<u8>> =
+                                std::collections::HashSet::new();
+                            for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+                                if *__t != #child_tag || !__seen.insert(__ib) || *__del {
+                                    continue;
+                                }
+                                if let Ok(__c) = serde_json::from_slice::<#child_model>(__bytes) {
+                                    if #pred {
+                                        __found.push(__c);
+                                    }
+                                }
+                            }
+                            let __committed = {
+                                let __db = self.inner.read().unwrap();
+                                __db.#child_storage.#fk_probe_at(&self.snap.#child_storage, #probe_arg)
+                            };
+                            for __c in __committed {
+                                if !__seen.contains(&serde_json::to_vec(&__c.#child_id).unwrap_or_default()) {
+                                    __found.push(__c);
+                                }
+                            }
+                            __found
+                        }
+                    }
+                },
+                &|child| format_ident!("__delete_{}_cascade", Self::to_snake_case(&child.name)),
+            );
+
             let id_conflict = Self::identity_conflict_error(model);
             concurrent_model_methods.push(quote! {
                 pub fn #create_fn(&mut self, mut record: #model_name) -> Result<#id_type, TxError> {
@@ -8304,15 +8365,33 @@ impl RustGenerator {
                 }
 
                 pub fn #delete_fn(&mut self, id: #id_type) -> bool {
+                    match self.#cascade_fn(id, 0) {
+                        Ok(__deleted) => __deleted,
+                        Err(__e) => {
+                            self.deferred_error.get_or_insert(__e);
+                            false
+                        }
+                    }
+                }
+
+                fn #cascade_fn(&mut self, id: #id_type, __depth: u32) -> Result<bool, TxError> {
+                    if __depth > MAX_CASCADE_DEPTH {
+                        return Err(TxError::Validation(ValidationError::ReferencedByChildren {
+                            model: #model_tag,
+                            field: "on_delete cascade depth exceeded",
+                        }));
+                    }
                     let record = match self.#get_fn(id) {
                         Some(r) => r,
-                        None => return false,
+                        None => return Ok(false),
                     };
+                    #(#restrict_checks)*
+                    #(#cascade_mutations)*
                     let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                     let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                     self.buffer.push((#model_tag, forgedb_changefeed::ChangeKind::Deleted, __id_bytes.clone(), __bytes.clone(), true));
                     self.pending_events.push((#model_tag, forgedb_changefeed::ChangeKind::Deleted, __id_bytes, __bytes));
-                    true
+                    Ok(true)
                 }
 
                 pub fn #get_fn(&self, id: #id_type) -> Option<#model_name> {
@@ -8384,8 +8463,12 @@ impl RustGenerator {
                             staged_unique_keys: std::collections::BTreeSet::new(),
                             #seq_init
                             pending_events: Vec::new(),
+                            deferred_error: None,
                         };
-                        let __out = f(&mut __tx);
+                        let __out = f(&mut __tx).and_then(|v| match __tx.deferred_error.take() {
+                            Some(e) => Err(e),
+                            None => Ok(v),
+                        });
                         let __val = match __out {
                             Ok(v) => v,
                             Err(e) => {
@@ -8449,6 +8532,7 @@ impl RustGenerator {
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
                 #seq_field
                 pending_events: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>)>,
+                deferred_error: Option<TxError>,
             }
 
             impl ConcurrentTxHandle {
@@ -8539,6 +8623,190 @@ impl RustGenerator {
                 }
             }
         }
+    }
+
+    fn txn_child_refs<'s>(
+        schema: &'s Schema,
+        parent: &forgedb_parser::Model,
+    ) -> Vec<(&'s forgedb_parser::Model, &'s forgedb_parser::ast::Field, bool)> {
+        let mut out = Vec::new();
+        for child in &schema.models {
+            for field in &child.fields {
+                let (target_name, optional) = match &field.field_type {
+                    forgedb_parser::FieldType::Relation(
+                        forgedb_parser::RelationType::RequiredReference(t),
+                    ) => (t, false),
+                    forgedb_parser::FieldType::Relation(
+                        forgedb_parser::RelationType::OptionalReference(t),
+                    ) => (t, true),
+                    _ => continue,
+                };
+                if target_name == &parent.name {
+                    out.push((child, field, optional));
+                }
+            }
+        }
+        out
+    }
+
+    fn txn_on_delete_steps(
+        schema: &Schema,
+        parent: &forgedb_parser::Model,
+        find_children: &dyn Fn(&forgedb_parser::Model, &forgedb_parser::ast::Field, bool) -> TokenStream,
+        cascade_ident: &dyn Fn(&forgedb_parser::Model) -> proc_macro2::Ident,
+    ) -> (Vec<TokenStream>, Vec<TokenStream>) {
+        let mut restrict_checks = Vec::new();
+        let mut mutations = Vec::new();
+        for (child, field, optional) in Self::txn_child_refs(schema, parent) {
+            let found = find_children(child, field, optional);
+            let child_name_str = child.name.as_str();
+            let child_field_str = field.name.as_str();
+            match Self::on_delete_policy(field) {
+                OnDeletePolicy::Restrict => restrict_checks.push(quote! {
+                    {
+                        let __children = #found;
+                        if !__children.is_empty() {
+                            return Err(TxError::Validation(ValidationError::ReferencedByChildren {
+                                model: #child_name_str,
+                                field: #child_field_str,
+                            }));
+                        }
+                    }
+                }),
+                OnDeletePolicy::Cascade if child.has_identity() => {
+                    let child_id = Self::id_field_ident(child);
+                    let child_delete = cascade_ident(child);
+                    mutations.push(quote! {
+                        {
+                            let __children = #found;
+                            for __c in __children {
+                                self.#child_delete(__c.#child_id, __depth + 1)?;
+                            }
+                        }
+                    });
+                }
+                OnDeletePolicy::SetNull if child.has_identity() => {
+                    let child_id = Self::id_field_ident(child);
+                    let fk_field = format_ident!("{}", field.name);
+                    let child_update = format_ident!("update_{}", Self::to_snake_case(&child.name));
+                    mutations.push(quote! {
+                        {
+                            let __children = #found;
+                            for mut __c in __children {
+                                let __cid = __c.#child_id;
+                                __c.#fk_field = None;
+                                self.#child_update(__cid, __c)?;
+                            }
+                        }
+                    });
+                }
+                OnDeletePolicy::Cascade | OnDeletePolicy::SetNull => {}
+            }
+        }
+        (restrict_checks, mutations)
+    }
+
+    fn txn_child_predicate(field: &forgedb_parser::ast::Field, optional: bool) -> TokenStream {
+        let fk_field = format_ident!("{}", field.name);
+        if optional {
+            quote! { __c.#fk_field.as_ref() == Some(&id) }
+        } else {
+            quote! { __c.#fk_field == id }
+        }
+    }
+
+    fn txn_unique_claims(
+        schema: &Schema,
+        model: &forgedb_parser::Model,
+        committed_holds: &dyn Fn(&proc_macro2::Ident) -> TokenStream,
+        update: bool,
+    ) -> (Vec<TokenStream>, Vec<TokenStream>) {
+        let mtag = model.name.as_str();
+        let mut checks = Vec::new();
+        let mut applies = Vec::new();
+        for (i, f) in Self::indexed_fields(model)
+            .iter()
+            .filter(|f| f.unique)
+            .enumerate()
+        {
+            let ident = Self::index_field_ident(f);
+            let fident = format_ident!("{}", f.name);
+            let fname = f.name.as_str();
+            let new_key = Self::index_key_expr(
+                schema,
+                &f.field_type,
+                Self::index_value_expr(&f.field_type, quote! { record.#fident }),
+            );
+            let claim = format_ident!("__unique_claim_{}", i);
+            let held = committed_holds(&ident);
+            let refuse = quote! {
+                {
+                    let __uk: &String = &#claim.2;
+                    if self.staged_unique_keys.contains(&#claim)
+                        || (!self.released_unique_keys.contains(&#claim) && #held)
+                    {
+                        return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
+                    }
+                }
+            };
+            if update {
+                let old_key = Self::index_key_expr(
+                    schema,
+                    &f.field_type,
+                    Self::index_value_expr(&f.field_type, quote! { __old.#fident }),
+                );
+                let prior = format_ident!("__unique_prior_{}", i);
+                let moved = format_ident!("__unique_moved_{}", i);
+                checks.push(quote! {
+                    let #claim: (&'static str, &'static str, String) = (#mtag, #fname, { #new_key });
+                    let #prior: (&'static str, &'static str, String) = (#mtag, #fname, { #old_key });
+                    let #moved = #claim != #prior;
+                    if #moved #refuse
+                });
+                applies.push(quote! {
+                    if #moved {
+                        self.staged_unique_keys.remove(&#prior);
+                        self.released_unique_keys.insert(#prior);
+                        self.released_unique_keys.remove(&#claim);
+                    }
+                    self.staged_unique_keys.insert(#claim);
+                });
+            } else {
+                checks.push(quote! {
+                    let #claim: (&'static str, &'static str, String) = (#mtag, #fname, { #new_key });
+                    #refuse
+                });
+                applies.push(quote! {
+                    self.released_unique_keys.remove(&#claim);
+                    self.staged_unique_keys.insert(#claim);
+                });
+            }
+        }
+        (checks, applies)
+    }
+
+    fn txn_unique_releases(schema: &Schema, model: &forgedb_parser::Model) -> Vec<TokenStream> {
+        let mtag = model.name.as_str();
+        Self::indexed_fields(model)
+            .iter()
+            .filter(|f| f.unique)
+            .map(|f| {
+                let fident = format_ident!("{}", f.name);
+                let fname = f.name.as_str();
+                let key = Self::index_key_expr(
+                    schema,
+                    &f.field_type,
+                    Self::index_value_expr(&f.field_type, quote! { record.#fident }),
+                );
+                quote! {
+                    {
+                        let __released: (&'static str, &'static str, String) = (#mtag, #fname, { #key });
+                        self.staged_unique_keys.remove(&__released);
+                        self.released_unique_keys.insert(__released);
+                    }
+                }
+            })
+            .collect()
     }
 
     fn generate_txn_model_methods(
@@ -8661,6 +8929,50 @@ impl RustGenerator {
             })
             .collect();
 
+        let cascade_fn = format_ident!("__delete_{}_cascade", snake);
+        let (restrict_checks, cascade_mutations) = Self::txn_on_delete_steps(
+            schema,
+            model,
+            &|child, cfield, optional| {
+                let child_tag = child.name.as_str();
+                let child_model = format_ident!("{}", child.name);
+                let child_storage = format_ident!("{}", Self::to_snake_case(&child.name));
+                let pred = Self::txn_child_predicate(cfield, optional);
+                if !child.has_identity() {
+                    return quote! {
+                        self.db.#child_storage.all().into_iter().filter(|__c| #pred).collect::<Vec<_>>()
+                    };
+                }
+                let child_id = Self::id_field_ident(child);
+                let fk_probe = format_ident!("find_by_{}", cfield.name);
+                let probe_arg = Self::fk_probe_arg(schema, &model.name, !optional);
+                quote! {
+                    {
+                        let mut __found: Vec<#child_model> = Vec::new();
+                        let mut __staged_ids: std::collections::HashSet<&Vec<u8>> =
+                            std::collections::HashSet::new();
+                        for ((__t, __ib), __row) in &self.staged_rows {
+                            if *__t != #child_tag {
+                                continue;
+                            }
+                            __staged_ids.insert(__ib);
+                            if let Some(__c) = self.db.#child_storage.read_at(*__row) {
+                                if #pred {
+                                    __found.push(__c);
+                                }
+                            }
+                        }
+                        for __c in self.db.#child_storage.#fk_probe(#probe_arg) {
+                            if !__staged_ids.contains(&serde_json::to_vec(&__c.#child_id).unwrap_or_default()) {
+                                __found.push(__c);
+                            }
+                        }
+                        __found
+                    }
+                }
+            },
+            &|child| format_ident!("__delete_{}_cascade", Self::to_snake_case(&child.name)),
+        );
 
         let id_conflict = Self::identity_conflict_error(model);
         let refuse_live_identity = quote! {
@@ -8719,17 +9031,35 @@ impl RustGenerator {
             }
 
             pub fn #delete_fn(&mut self, id: #id_type) -> bool {
+                match self.#cascade_fn(id, 0) {
+                    Ok(__deleted) => __deleted,
+                    Err(__e) => {
+                        self.deferred_error.get_or_insert(__e);
+                        false
+                    }
+                }
+            }
+
+            fn #cascade_fn(&mut self, id: #id_type, __depth: u32) -> Result<bool, TxError> {
+                if __depth > MAX_CASCADE_DEPTH {
+                    return Err(TxError::Validation(ValidationError::ReferencedByChildren {
+                        model: #model_tag,
+                        field: "on_delete cascade depth exceeded",
+                    }));
+                }
                 let record = match self.#get_fn(id) {
                     Some(r) => r,
-                    None => return false,
+                    None => return Ok(false),
                 };
+                #(#restrict_checks)*
+                #(#cascade_mutations)*
                 self.#mark_fn();
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                 let __row = self.db.#field.__stage_append(record, true);
                 self.staged_rows.insert((#model_tag, __id_bytes.clone()), __row);
                 self.pending_events.push((#model_tag, forgedb_changefeed::ChangeKind::Deleted, __id_bytes, __row, __bytes));
-                true
+                Ok(true)
             }
 
             pub fn #get_fn(&self, id: #id_type) -> Option<#model_name> {
@@ -9645,8 +9975,12 @@ impl RustGenerator {
                             staged_unique_keys: std::collections::BTreeSet::new(),
                             #seq_init_coord
                             pending_events: Vec::new(),
+                            deferred_error: None,
                         };
-                        let __out = f(&mut __tx);
+                        let __out = f(&mut __tx).and_then(|v| match __tx.deferred_error.take() {
+                            Some(e) => Err(e),
+                            None => Ok(v),
+                        });
                         let __val = match __out {
                             Ok(v) => v,
                             Err(e) => {
