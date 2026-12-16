@@ -219,7 +219,8 @@ type PostCreate = Omit<Post, "id">;
 ## Typed errors
 
 A write failure surfaces as a **typed error carrying the HTTP status and the parsed body**,
-so you can branch on `409` (unique / dangling-FK conflict) versus `422` (field constraint).
+so you can branch on `409` (existing id / unique / dangling-FK conflict) versus `422` (field
+constraint).
 A get / update / delete `404` maps to a null / `None` / `false` result instead of raising.
 
 <Eco lang="node">

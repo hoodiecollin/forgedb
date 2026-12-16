@@ -233,7 +233,7 @@ async fn get_user(
         (status = 201, description = "Create new User", body = User),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )
@@ -791,7 +791,7 @@ async fn get_post(
         (status = 201, description = "Create new Post", body = Post),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )
@@ -1276,7 +1276,7 @@ async fn get_tag(
         (status = 201, description = "Create new Tag", body = Tag),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )
@@ -1802,7 +1802,7 @@ async fn get_metric(
         (status = 201, description = "Create new Metric", body = Metric),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )
@@ -2686,7 +2686,7 @@ async fn get_doc(
         (status = 201, description = "Create new Doc", body = Doc),
         (
             status = 409,
-            description = "Integrity conflict (duplicate unique / dangling foreign key)"
+            description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"
         ),
         (status = 422, description = "Field constraint violation")
     )

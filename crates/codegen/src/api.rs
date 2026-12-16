@@ -469,7 +469,7 @@ impl ApiGenerator {
                 request_body = #model_name,
                 responses(
                     (status = 201, description = #create_summary, body = #model_name),
-                    (status = 409, description = "Integrity conflict (duplicate unique / dangling foreign key)"),
+                    (status = 409, description = "Integrity conflict (existing id / duplicate unique / dangling foreign key)"),
                     (status = 422, description = "Field constraint violation")
                 )
             )]
