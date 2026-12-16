@@ -327,6 +327,7 @@ function scanHash(src: string, yaml: boolean): Cut[] {
   let off = 0;
   let inRegression = false;
   let blockIndent: number | null = null;
+  let multiStr: string | null = null;
   for (const line of lines) {
     if (yaml) {
       const indent = line.length - line.trimStart().length;
@@ -340,11 +341,25 @@ function scanHash(src: string, yaml: boolean): Cut[] {
         continue;
       }
     }
-    if (inRegression && !/^\s*(#|$)/.test(line)) inRegression = false;
     let i = 0;
+    if (multiStr) {
+      const close = line.indexOf(multiStr);
+      if (close === -1) { off += line.length + 1; continue; }
+      i = close + 3;
+      multiStr = null;
+    } else if (inRegression && !/^\s*(#|$)/.test(line)) {
+      inRegression = false;
+    }
     let inStr: string | null = null;
     while (i < line.length) {
       const c = line[i]!;
+      if (!yaml && !inStr && (line.startsWith('"""', i) || line.startsWith("'''", i))) {
+        const delim = line.slice(i, i + 3);
+        const close = line.indexOf(delim, i + 3);
+        if (close === -1) { multiStr = delim; break; }
+        i = close + 3;
+        continue;
+      }
       if (inStr) {
         if (c === "\\") { i += 2; continue; }
         if (c === inStr) inStr = null;
@@ -539,6 +554,13 @@ function selfTest(): number {
     ['key = "value" # note\n', "hash", 'key = "value"\n'],
     ["a: b # gone\nrun: |\n  echo '#390 stays'\n  # and so does this\nc: d\n", "hash", "a: b\nrun: |\n  echo '#390 stays'\n  # and so does this\nc: d\n"],
     ['key = "# not a comment"\n', "hash", 'key = "# not a comment"\n'],
+    [
+      'body = """\n## [{{ version }}]\n### Features\n""" # gone\nx = 1 # gone\n',
+      "hash",
+      'body = """\n## [{{ version }}]\n### Features\n"""\nx = 1\n',
+    ],
+    ["k = '''\n# literal\n'''\n# gone\n", "hash", "k = '''\n# literal\n'''\n"],
+    ['k = """one line""" # gone\n', "hash", 'k = """one line"""\n'],
   ];
   let failed = 0;
   for (const [input, kind, want] of cases) {
