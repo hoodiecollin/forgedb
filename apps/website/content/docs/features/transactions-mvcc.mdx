@@ -33,7 +33,8 @@ A delete inside a transaction follows each relation's `@on_delete` rule, as it d
 one. Children the transaction created count as well as committed ones. A cascade or set-null
 happens inside the transaction, so a rollback undoes it. Under `restrict`, the default,
 `tx.delete_<model>` returns `false` and leaves the row in place, and the transaction then fails
-with `ReferencedByChildren` (HTTP 409). Nothing in it commits.
+with `ReferencedByChildren` (HTTP 409). Nothing in it commits. When a transaction commits, each
+row it deleted also loses its many-to-many links; a rollback leaves the links alone.
 
 Unique values are checked against what the transaction has done so far. A value freed by a
 delete or a rename earlier in the transaction can be given to another row in the same

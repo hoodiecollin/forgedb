@@ -41,6 +41,11 @@ violation returns `false`, stages nothing for that row, and is stored on the han
 then rolls back and returns `TxError::Validation(ReferencedByChildren)`; the optimistic and
 concurrent entry points return it before they ask the sequencer for a commit turn.
 
+Junction rows are not staged. After the commit-time reindex, every delete the transaction
+committed, cascaded ones included, runs the junction's `unlink_all_left` or `unlink_all_right`
+for that id, as `Database::delete_<model>` does. Tier 2 and Tier 3 do the same inside the
+buffer apply. A rollback never reaches that step, so it leaves links untouched.
+
 Unique checks keep two sets per handle: values claimed by staged rows, and values released by
 staged deletes and by updates that change the value. A claim is refused if the value is already
 claimed in the transaction, or if a committed row other than the writer holds it and the
