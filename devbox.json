@@ -1,6 +1,13 @@
 {
-  "$schema":  "https://raw.githubusercontent.com/jetify-com/devbox/0.17.3/.schema/devbox.schema.json",
-  "packages": ["postgresql@16"],
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.17.3/.schema/devbox.schema.json",
+  "packages": [
+    "postgresql@16",
+    "go@latest",
+    "python@3.14",
+    "git-cliff@latest",
+    "wasm-pack@latest",
+    "cargo-insta@latest"
+  ],
   "shell": {
     "init_hook": [
       "echo 'Welcome to devbox!' > /dev/null"
