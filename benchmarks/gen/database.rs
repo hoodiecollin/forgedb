@@ -512,9 +512,11 @@ impl UserStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: User) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -2259,9 +2261,11 @@ impl PostStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Post) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -4367,9 +4371,11 @@ impl TagStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Tag) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_tag(&record)?;
         {
             let __uk: String = {
@@ -6176,9 +6182,11 @@ impl MetricStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Metric) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.recorded_at = record.recorded_at.floor_to_micros(1000);
@@ -9323,9 +9331,11 @@ impl DocStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Doc) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_doc(&record)?;
         let row_index = self.row_count;
         let __record_json = serde_json::to_vec(&record)
@@ -11480,6 +11490,9 @@ impl Database {
         id: Uuid,
         record: User,
     ) -> Result<bool, ValidationError> {
+        if !self.user.is_live(&id) {
+            return Ok(false);
+        }
         self.user.update(id, record)
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, ValidationError> {
@@ -11503,6 +11516,9 @@ impl Database {
         id: Uuid,
         record: Post,
     ) -> Result<bool, ValidationError> {
+        if !self.post.is_live(&id) {
+            return Ok(false);
+        }
         if self.user.get(record.author).is_none() {
             return Err(ValidationError::DanglingReference {
                 model: "Post",
@@ -11523,6 +11539,9 @@ impl Database {
         id: Uuid,
         record: Tag,
     ) -> Result<bool, ValidationError> {
+        if !self.tag.is_live(&id) {
+            return Ok(false);
+        }
         self.tag.update(id, record)
     }
     pub fn create_metric(
@@ -11542,6 +11561,9 @@ impl Database {
         id: Uuid,
         record: Metric,
     ) -> Result<bool, ValidationError> {
+        if !self.metric.is_live(&id) {
+            return Ok(false);
+        }
         self.metric.update(id, record)
     }
     pub fn create_doc(&mut self, mut record: Doc) -> Result<Uuid, ValidationError> {
@@ -11555,6 +11577,9 @@ impl Database {
         id: Uuid,
         record: Doc,
     ) -> Result<bool, ValidationError> {
+        if !self.doc.is_live(&id) {
+            return Ok(false);
+        }
         self.doc.update(id, record)
     }
     pub fn delete_user(&mut self, id: Uuid) -> Result<bool, ValidationError> {
