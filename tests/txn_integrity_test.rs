@@ -35,7 +35,7 @@ Badge {
 }
 "#;
 
-const CASES: usize = 4;
+const CASES: usize = 5;
 
 static BUILD: OnceLock<Result<(PathBuf, PathBuf), String>> = OnceLock::new();
 static FINISHED: AtomicUsize = AtomicUsize::new(0);
@@ -94,6 +94,13 @@ fn a_concurrent_parent_delete_conflicts_with_a_child_that_references_it() {
 #[ignore = "compiles a generated crate; run with --ignored"]
 fn a_transaction_update_writes_the_row_named_by_its_id_argument() {
     run_case("update_id");
+}
+
+// REGRESSION(#640): tx.update_<model> must not bring back a row whose latest version is deleted
+#[test]
+#[ignore = "compiles a generated crate; run with --ignored"]
+fn a_transaction_update_of_a_deleted_row_returns_false() {
+    run_case("update_deleted");
 }
 
 const DRIVER: &str = r##"mod database;
@@ -408,6 +415,52 @@ fn update_id(dir: &Path) {
     check("transaction_concurrent: it writes the id argument's row and leaves the other alone", ok, format!("{state:?}"));
 }
 
+fn update_deleted(dir: &Path) {
+    let mut db = Database::open_at(dir.join("tx"));
+    let a = db.create_user(user("a@x", "a")).unwrap();
+    let deleted = db.transaction(|tx| Ok(tx.delete_user(a)));
+    check("a transaction deletes a committed row", matches!(deleted, Ok(true)), format!("{deleted:?}"));
+    let out = db.transaction(|tx| tx.update_user(a, User { id: a, email: "a@x".into(), name: "back".into() }));
+    check("an update of a row deleted by a committed transaction returns false", matches!(out, Ok(false)), format!("{out:?}"));
+    check("and the row stays deleted", db.user.get(a).is_none(), format!("{:?}", db.user.get(a)));
+
+    let b = db.create_user(user("b@x", "b")).unwrap();
+    db.delete_user(b).unwrap();
+    let out = db.transaction(|tx| tx.update_user(b, User { id: b, email: "b@x".into(), name: "back".into() }));
+    check("an update of a row deleted outside a transaction returns false", matches!(out, Ok(false)), format!("{out:?}"));
+    check("and the row stays deleted", db.user.get(b).is_none(), format!("{:?}", db.user.get(b)));
+
+    let c = db.create_user(user("c@x", "c")).unwrap();
+    let out = db.transaction(|tx| {
+        tx.delete_user(c);
+        let updated = tx.update_user(c, User { id: c, email: "c@x".into(), name: "back".into() })?;
+        Ok((updated, tx.get_user(c).is_none()))
+    });
+    check("an update of a row deleted earlier in the same transaction returns false", matches!(out, Ok((false, true))), format!("{out:?}"));
+    check("and the row is deleted after commit", db.user.get(c).is_none(), format!("{:?}", db.user.get(c)));
+
+    let out = db.transaction(|tx| {
+        let d = tx.create_user(user("d@x", "d"))?;
+        tx.delete_user(d);
+        tx.update_user(d, User { id: d, email: "d@x".into(), name: "back".into() })
+    });
+    check("an update of a row created and deleted in the same transaction returns false", matches!(out, Ok(false)), format!("{out:?}"));
+
+    let shared = Database::open_at(dir.join("concurrent")).shared();
+    let a = shared.transaction_concurrent(0, |tx| tx.create_user(user("a@x", "a"))).unwrap();
+    shared.transaction_concurrent(0, |tx| Ok(tx.delete_user(a))).unwrap();
+    let out = shared.transaction_concurrent(0, |tx| tx.update_user(a, User { id: a, email: "a@x".into(), name: "back".into() }));
+    check("transaction_concurrent: an update of a row deleted by a committed transaction returns false", matches!(out, Ok(false)), format!("{out:?}"));
+    let c = shared.transaction_concurrent(0, |tx| tx.create_user(user("c@x", "c"))).unwrap();
+    let out = shared.transaction_concurrent(0, |tx| {
+        tx.delete_user(c);
+        tx.update_user(c, User { id: c, email: "c@x".into(), name: "back".into() })
+    });
+    check("transaction_concurrent: an update of a row deleted earlier in the same transaction returns false", matches!(out, Ok(false)), format!("{out:?}"));
+    let state = shared.transaction_concurrent(0, |tx| Ok((tx.get_user(a).is_none(), tx.get_user(c).is_none())));
+    check("transaction_concurrent: and both rows stay deleted", matches!(state, Ok((true, true))), format!("{state:?}"));
+}
+
 fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("data dir"));
     let case = std::env::args().nth(2).expect("case");
@@ -416,6 +469,7 @@ fn main() {
         "unique_release" => unique_release(&dir),
         "concurrent_parent" => concurrent_parent(&dir),
         "update_id" => update_id(&dir),
+        "update_deleted" => update_deleted(&dir),
         other => panic!("unknown case {other}"),
     }
     let failures = unsafe { FAILURES };
