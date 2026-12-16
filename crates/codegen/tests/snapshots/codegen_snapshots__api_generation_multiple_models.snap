@@ -1320,9 +1320,9 @@ async fn __metrics(
 ) -> (StatusCode, Json<serde_json::Value>) {
     let db = db.read().await;
     let per_model = json!(
-        { "User" : db.user.row_count(), "Post" : db.post.row_count(), }
+        { "User" : db.user.live_count(), "Post" : db.post.live_count(), }
     );
-    let total_rows: usize = 0 + db.user.row_count() + db.post.row_count();
+    let total_rows: usize = 0 + db.user.live_count() + db.post.live_count();
     let body = json!(
         { "model_count" : 2usize, "total_rows" : total_rows, "rows_per_model" :
         per_model, }

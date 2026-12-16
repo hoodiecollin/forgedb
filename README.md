@@ -67,7 +67,7 @@ let ada     = db.user.get_by_email("ada@example.com");    // Option<User> — O(
 let popular = db.post.find_by_view_count_range(            // Vec<Post> — ordered range / top-N
                   Some(1_000), None, /* descending */ true, /* limit */ Some(10));
 let recent  = db.post.find_by_author_and_created_at(author_id, ts);  // Vec<Post> — composite index
-db.link_post_tag(post_id, tag_id);                        // many-to-many link
+db.link_post_tag(post_id, tag_id)?;                       // many-to-many link; both rows must exist
 ```
 
 — plus a REST endpoint per model with filter/sort/pagination, the OpenAPI spec, and

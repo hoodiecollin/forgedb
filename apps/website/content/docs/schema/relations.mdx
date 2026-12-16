@@ -95,13 +95,18 @@ Tag {
 // Generated junction + traversal (illustrative):
 struct PostTagLink { left: Uuid, right: Uuid }
 
-db.link_post_tag(post_id, tag_id);
+db.link_post_tag(post_id, tag_id)?;  // Result<(), ValidationError>
 db.post_tags(post_id);   // -> Vec<Tag>
 db.tag_posts(tag_id);    // -> Vec<Post>
 ```
 </Compare>
 
 `link` / `unlink` maintain the junction; `post_tags` / `tag_posts` traverse it.
+
+A link needs both rows to exist. Linking an id that was never created, or that was deleted,
+returns `DanglingReference`, the same error a foreign key to a missing row returns, and
+stores nothing. The bindings raise it as their usual validation error. Unlinking a pair that
+was never linked does nothing and returns `false`. Deleting a row removes its links.
 
 Each junction column is that endpoint's own key width, so a **mixed pair** works — a
 `+u64`-keyed model may be linked to a `+uuid`-keyed one. A junction stores each endpoint's

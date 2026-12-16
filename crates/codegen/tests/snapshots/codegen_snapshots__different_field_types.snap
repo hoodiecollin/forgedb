@@ -481,9 +481,11 @@ impl ComplexModelStorage {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -1015,6 +1017,19 @@ impl ComplexModelStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -1745,6 +1760,9 @@ impl Database {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, ValidationError> {
+        if !self.complex_model.is_live(&id) {
+            return Ok(false);
+        }
         self.complex_model.update(id, record)
     }
     pub fn delete_complex_model(&mut self, id: Uuid) -> Result<bool, ValidationError> {

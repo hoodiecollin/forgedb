@@ -52,7 +52,8 @@ fn populated(data: &Dataset) -> (Database, tempfile::TempDir) {
         db.tag.insert(tag_of(t)).expect("insert tag");
     }
     for &(p, t) in &data.links {
-        db.link_post_tag(Uuid::from_bytes(data.posts[p].id), Uuid::from_bytes(data.tags[t].id));
+        db.link_post_tag(Uuid::from_bytes(data.posts[p].id), Uuid::from_bytes(data.tags[t].id))
+            .expect("link post tag");
     }
     (db, dir)
 }
