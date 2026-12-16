@@ -476,9 +476,11 @@ impl UserStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: User) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
+        let mut record = record;
+        record.id = id;
         validate_user(&record)?;
         {
             let __uk: String = {
@@ -1108,6 +1110,19 @@ impl UserStorage {
     }
     pub fn row_count(&self) -> usize {
         self.row_count
+    }
+    pub fn live_count(&self) -> usize {
+        let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+        self.tombstones
+            .live_indices(&__rows)
+            .expect("Failed to read tombstone liveness")
+            .len()
+    }
+    pub fn is_live(&self, id: &Uuid) -> bool {
+        match self.id_to_row.get(id) {
+            Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+            None => false,
+        }
     }
     pub fn snapshot(&self) -> forgedb_storage::Snapshot {
         forgedb_storage::Snapshot::new(self.row_count)
@@ -1954,6 +1969,9 @@ impl Database {
         id: Uuid,
         record: User,
     ) -> Result<bool, ValidationError> {
+        if !self.user.is_live(&id) {
+            return Ok(false);
+        }
         self.user.update(id, record)
     }
     pub fn delete_user(&mut self, id: Uuid) -> Result<bool, ValidationError> {

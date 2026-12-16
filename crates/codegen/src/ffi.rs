@@ -637,7 +637,7 @@ impl FfiGenerator {
                             set_error(err_out, FORGEDB_ERR_INVALID_ARG, "db handle is null".to_string());
                             return -1;
                         };
-                        match catch_unwind(AssertUnwindSafe(|| db.inner.#storage.row_count())) {
+                        match catch_unwind(AssertUnwindSafe(|| db.inner.#storage.live_count())) {
                             Ok(n) => n as i64,
                             Err(payload) => {
                                 set_error(err_out, FORGEDB_ERR_PANIC, panic_message(payload));
@@ -949,7 +949,7 @@ impl FfiGenerator {
                         spawn_async(move || {
                             let outcome = (|| -> Result<Option<Vec<u8>>, (i32, String)> {
                                 let db = unsafe { sdb.as_mut() };
-                                match catch_unwind(AssertUnwindSafe(|| db.inner.#storage.row_count())) {
+                                match catch_unwind(AssertUnwindSafe(|| db.inner.#storage.live_count())) {
                                     Ok(n) => serde_json::to_vec(&(n as u64))
                                         .map(Some)
                                         .map_err(|e| (FORGEDB_ERR_IO, format!("count serialize: {e}"))),
@@ -1349,7 +1349,11 @@ impl FfiGenerator {
                             return false;
                         };
                         match catch_unwind(AssertUnwindSafe(|| db.inner.#link_ident(left, right))) {
-                            Ok(()) => true,
+                            Ok(Ok(())) => true,
+                            Ok(Err(e)) => {
+                                set_error(err_out, FORGEDB_ERR_VALIDATION, e.to_string());
+                                false
+                            }
                             Err(payload) => {
                                 set_error(err_out, FORGEDB_ERR_PANIC, panic_message(payload));
                                 false

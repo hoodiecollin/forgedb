@@ -1049,8 +1049,10 @@ Tag {
 
     assert!(code.contains("pub struct PostTagLink"), "M2M junction struct");
     assert!(
-        code.contains("pub fn link_post_tag(&mut self, left: Uuid, right: Uuid)"),
-        "M2M link helper (fixed left/right params)"
+        code.split_whitespace()
+            .collect::<String>()
+            .contains("pubfnlink_post_tag(&mutself,left:Uuid,right:Uuid,)->Result<(),ValidationError>"),
+        "M2M link helper (fixed left/right params, refuses a missing end)"
     );
     assert!(code.contains("pub fn post_tags(&self, id: Uuid) -> Vec<Tag>"), "M2M forward query");
     assert!(code.contains("pub fn tag_posts(&self, id: Uuid) -> Vec<Post>"), "M2M reverse query");
@@ -1874,8 +1876,8 @@ Counter {
     );
 
     assert!(
-        code.contains("if !self.id_to_row.contains_key(&id)"),
-        "update must no-op on an absent id"
+        code.contains("if !self.is_live(&id)"),
+        "update must no-op on an absent or deleted id"
     );
 
     assert!(
@@ -3677,7 +3679,7 @@ Reading {
     assert!(flat.contains(".inner.update_post("), "update uses the update_<m> wrapper");
     assert!(flat.contains(".inner.delete_user("), "delete uses the delete_<m> referential wrapper");
     assert!(flat.contains(".inner.user.get("), "get uses the generated storage read");
-    assert!(flat.contains(".inner.reading.row_count("), "count uses the generated row_count");
+    assert!(flat.contains(".inner.reading.live_count("), "count uses the generated live_count");
 
     assert!(flat.contains(".inner.user.get_at(&snap.inner.user,"), "get_at clamps to the model's watermark");
     assert!(flat.contains(".inner.post.all_at(&snap.inner.post)"), "all_at clamps to the model's watermark");
@@ -3806,7 +3808,7 @@ Reading {
     assert!(flat.contains(".inner.update_post("), "async update uses the update_<m> wrapper");
     assert!(flat.contains(".inner.delete_user("), "async delete uses the delete_<m> referential wrapper");
     assert!(flat.contains(".inner.user.get(id)"), "async get uses the generated storage read");
-    assert!(flat.contains(".inner.reading.row_count("), "async count uses the generated row_count");
+    assert!(flat.contains(".inner.reading.live_count("), "async count uses the generated live_count");
 
     assert!(flat.contains("spawn_async(move||"), "async ops enqueue their engine call off the caller thread");
     assert!(flat.contains("catch_unwind"), "async engine calls are catch_unwind-guarded");
@@ -3960,7 +3962,7 @@ Reading {
     assert!(flat.contains("self.inner.update_post("), "update uses the update_<m> wrapper");
     assert!(flat.contains("self.inner.delete_user("), "delete uses the delete_<m> referential wrapper");
     assert!(flat.contains("self.inner.user.get("), "get uses the generated storage read");
-    assert!(flat.contains("self.inner.reading.row_count("), "count uses the generated row_count");
+    assert!(flat.contains("self.inner.reading.live_count("), "count uses the generated live_count");
     assert!(flat.contains("self.inner.post.all()"), "all uses the generated storage read");
 
     assert!(flat.contains("database::User"), "rows decode into the generated User struct");
@@ -4116,7 +4118,7 @@ Reading {
     assert!(flat.contains("self.write().update_post("), "update uses the update_<m> wrapper under the write guard");
     assert!(flat.contains("self.write().delete_user("), "delete uses the delete_<m> referential wrapper under the write guard");
     assert!(flat.contains("self.read().user.get("), "get uses the generated storage read under the read guard");
-    assert!(flat.contains("self.read().reading.row_count("), "count uses the generated row_count under the read guard");
+    assert!(flat.contains("self.read().reading.live_count("), "count uses the generated live_count under the read guard");
     assert!(flat.contains("self.read().post.all()"), "all uses the generated storage read under the read guard");
 
     assert!(
@@ -7734,7 +7736,7 @@ fn test_rust_generation_junction_admits_a_mixed_key_pair() {
         "the right column is the u64 endpoint's width"
     );
     assert!(
-        flat.contains("pubfnlink_course_student(&mutself,left:Uuid,right:u64)"),
+        flat.contains("pubfnlink_course_student(&mutself,left:Uuid,right:u64,)->Result<(),ValidationError>"),
         "the link helper takes each endpoint's own key type"
     );
     assert!(
@@ -7889,7 +7891,9 @@ Tag {
 
     assert!(code.contains("pub struct TagTickLink"), "the junction is generated");
     assert!(
-        code.contains("pub fn link_tag_tick(&mut self, left: Uuid, right: Timestamp)"),
+        code.split_whitespace()
+            .collect::<String>()
+            .contains("pubfnlink_tag_tick(&mutself,left:Uuid,right:Timestamp,)->Result<(),ValidationError>"),
         "the junction links a uuid endpoint to a timestamp endpoint"
     );
     assert!(

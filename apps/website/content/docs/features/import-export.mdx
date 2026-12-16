@@ -201,6 +201,9 @@ bun import-inprocess.ts ./legacy.db ./data
 The Python binding has the same methods in `snake_case` (`create_user`, `link_post_tag`), and
 the Go binding in `PascalCase` (`InsertUser`, `LinkPostTag`).
 
+A link needs both rows to exist, so load the rows before the links. A link whose post or tag
+was not imported throws (Python raises `ForgeDbError`, Go returns an error) and stores nothing.
+
 ## Large imports: one flush per transaction
 
 The bindings flush once per row. For a large load, write the import in Rust against the

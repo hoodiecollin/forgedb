@@ -76,7 +76,8 @@ fn forgedb_size(data: &Dataset) -> u64 {
         db.tag.insert(tag_of(t)).unwrap();
     }
     for &(p, t) in &data.links {
-        db.link_post_tag(Uuid::from_bytes(data.posts[p].id), Uuid::from_bytes(data.tags[t].id));
+        db.link_post_tag(Uuid::from_bytes(data.posts[p].id), Uuid::from_bytes(data.tags[t].id))
+            .unwrap();
     }
     db.checkpoint();
     dir_size(dir.path())

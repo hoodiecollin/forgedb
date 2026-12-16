@@ -1008,6 +1008,21 @@ impl RustGenerator {
                     self.row_count
                 }
 
+                pub fn live_count(&self) -> usize {
+                    let __rows: Vec<usize> = self.id_to_row.values().copied().collect();
+                    self.tombstones
+                        .live_indices(&__rows)
+                        .expect("Failed to read tombstone liveness")
+                        .len()
+                }
+
+                pub fn is_live(&self, id: &#id_type) -> bool {
+                    match self.id_to_row.get(id) {
+                        Some(&__row) => !self.tombstones.is_deleted(__row).unwrap_or(true),
+                        None => false,
+                    }
+                }
+
                 pub fn snapshot(&self) -> forgedb_storage::Snapshot {
                     forgedb_storage::Snapshot::new(self.row_count)
                 }
@@ -4664,10 +4679,13 @@ impl RustGenerator {
         };
         let versions_push = Self::id_versions_push_stmt(model, &recv, &id_tok, &quote! { row_index });
 
+        let id_field = Self::id_field_ident(model);
         Some(quote! {
-            if !self.id_to_row.contains_key(&id) {
+            if !self.is_live(&id) {
                 return Ok(false);
             }
+            let mut record = record;
+            record.#id_field = id;
             #ts_gate
             #validate_fn(&record)?;
             #(#unique_checks)*
@@ -7590,6 +7608,9 @@ impl RustGenerator {
                 }
 
                 pub fn #update_fn(&mut self, id: #id_type, record: #model_ident) -> Result<bool, ValidationError> {
+                    if !self.#storage_field.is_live(&id) {
+                        return Ok(false);
+                    }
                     #(#fk_checks)*
                     self.#storage_field.update(id, record)
                 }
@@ -9264,9 +9285,22 @@ impl RustGenerator {
             );
             if seen.insert(link_name.clone()) {
                 let link_ident = format_ident!("{}", link_name);
+                let (name1, name2) = (m.model1.as_str(), m.model2.as_str());
+                let (field1, field2) = (m.field1.as_str(), m.field2.as_str());
                 methods.push(quote! {
-                    pub fn #link_ident(&mut self, left: #lk, right: #rk) {
+                    pub fn #link_ident(&mut self, left: #lk, right: #rk) -> Result<(), ValidationError> {
+                        if !self.#model1_storage.is_live(&left) {
+                            return Err(ValidationError::DanglingReference {
+                                model: #name2, field: #field2, target: #name1,
+                            });
+                        }
+                        if !self.#model2_storage.is_live(&right) {
+                            return Err(ValidationError::DanglingReference {
+                                model: #name1, field: #field1, target: #name2,
+                            });
+                        }
                         self.#junction_field.link(left, right);
+                        Ok(())
                     }
                 });
             }
