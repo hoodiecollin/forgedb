@@ -12,8 +12,8 @@ A single in-process writer stages work in `db.transaction(|tx| … )`. Staged `i
 
 ```rust
 db.transaction(|tx| {
-    let user_id = tx.insert_user(User { /* … */ })?;
-    tx.insert_post(Post { author: user_id, /* … */ })?;
+    let user_id = tx.create_user(User { /* … */ })?;
+    tx.create_post(Post { author: user_id, /* … */ })?;
     Ok(())
 })?;
 // Either both rows are visible, or neither is.
@@ -21,11 +21,14 @@ db.transaction(|tx| {
 
 Atomic multi-model commit rides a transaction journal, `_txn_journal.log`, which reuses the WAL's CRC-framed opaque record framing. The journal names the set of models a spanning commit touches and carries a commit marker. On open, that marker is what makes a multi-model commit all-or-nothing: recovery honors the commit only if the marker is present, so a crash after some models' columns landed but before the marker was written discards the partial spanning commit rather than exposing half of it.
 
-<Callout type="note" title="FK visibility within a transaction">
-A foreign key validates against rows **visible to the transaction** — committed rows *plus*
-rows staged earlier in the same transaction (read-your-writes). So creating a parent and then
-its child in **one** transaction is valid, as long as the parent is staged first. (Split
-across *separate* transactions, the child's parent must already be committed.)
+<Callout type="note" title="A child can point at a parent created in the same transaction">
+Foreign-key checks, `tx.get_<model>` and `tx.all_<model>` read through the transaction's own
+writes. Staged rows sit past the watermark and are not in `id_versions` until the commit-time
+reindex, so a Tier-1 handle keeps a map from `(model, id)` to the row it last staged for that
+id, and a lookup consults it before the snapshot read. A staged delete appends a tombstoned
+row, so a parent the transaction created and then deleted reads as absent and a child that
+points at it fails with `DanglingReference`. Tier-2 and Tier-3 handles overlay their in-memory
+buffer the same way, matched on model and id. Create the parent before the child.
 </Callout>
 
 ## Tier 2 — optimistic concurrent writers
@@ -61,7 +64,7 @@ A per-row `insert` pays one fsync barrier apiece, and that barrier dominates bul
 // One fsync barrier for the whole batch, not one per row.
 db.transaction(|tx| {
     for record in batch {
-        tx.insert_post(record)?;
+        tx.create_post(record)?;
     }
     Ok(())
 })?;

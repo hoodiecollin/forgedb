@@ -12,8 +12,8 @@ Wrap a group of writes in `db.transaction(|tx| … )`. Everything staged inside 
 
 ```rust
 db.transaction(|tx| {
-    let user_id = tx.insert_user(User { /* … */ })?;
-    tx.insert_post(Post { author: user_id, /* … */ })?;
+    let user_id = tx.create_user(User { /* … */ })?;
+    tx.create_post(Post { author: user_id, /* … */ })?;
     Ok(())
 })?;
 // Either both rows are visible, or neither is.
@@ -21,11 +21,12 @@ db.transaction(|tx| {
 
 A transaction can span several models and still commit all-or-nothing across them.
 
-<Callout type="note" title="FK visibility within a transaction">
-A foreign key validates against rows **visible to the transaction** — committed rows *plus*
-rows staged earlier in the same transaction (read-your-writes). So creating a parent and then
-its child in **one** transaction is valid, as long as the parent is staged first. (Split
-across *separate* transactions, the child's parent must already be committed.)
+<Callout type="note" title="A child can point at a parent created in the same transaction">
+A foreign key is checked against the rows the transaction can see: committed rows plus the
+rows it staged earlier. So you can create a parent and its child in **one** transaction, as
+long as the parent is staged first. A parent the transaction created and then deleted does
+not count. Inside the transaction, `tx.get_<model>` and `tx.all_<model>` also return the
+staged rows.
 </Callout>
 
 ## Tier 2 — optimistic concurrent writers
@@ -61,7 +62,7 @@ Each single `insert` normally waits for its own disk flush, and that flush domin
 // One fsync barrier for the whole batch, not one per row.
 db.transaction(|tx| {
     for record in batch {
-        tx.insert_post(record)?;
+        tx.create_post(record)?;
     }
     Ok(())
 })?;
