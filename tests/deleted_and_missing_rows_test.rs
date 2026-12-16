@@ -22,7 +22,7 @@ Tag {
 #[ignore = "compiles a generated crate and the bindings, and runs node, python3 and go"]
 fn a_link_to_a_missing_or_deleted_row_is_refused_on_every_surface() {
     let bindings = BindingsApp::build("linkmissing");
-    bindings.run_all("link");
+    bindings.run_all(&["link"]);
     drop(bindings);
 
     let (bin, proj) = common::generate_compile("linkmissing", SCHEMA, DRIVER);
@@ -35,7 +35,7 @@ fn a_link_to_a_missing_or_deleted_row_is_refused_on_every_surface() {
 #[ignore = "compiles a generated crate and the bindings, and runs node, python3 and go"]
 fn count_returns_the_number_of_live_rows_on_every_surface() {
     let bindings = BindingsApp::build("countlive");
-    bindings.run_all("count");
+    bindings.run_all(&["count"]);
     drop(bindings);
 
     let (bin, proj) = common::generate_compile("countlive", SCHEMA, DRIVER);
@@ -48,12 +48,25 @@ fn count_returns_the_number_of_live_rows_on_every_surface() {
 #[ignore = "compiles a generated crate and the bindings, and runs node, python3 and go"]
 fn an_update_of_a_deleted_row_is_refused_on_every_surface() {
     let bindings = BindingsApp::build("updatedeleted");
-    bindings.run_all("update");
+    bindings.run_all(&["update"]);
     drop(bindings);
 
     let (bin, proj) = common::generate_compile("updatedeleted", SCHEMA, DRIVER);
     let out = Command::new(bin).arg(proj.join("data")).arg("update").output().expect("run driver");
     common::assert_driver_ok(&out, &proj, "an update of a deleted row was not refused");
+}
+
+// REGRESSION(#643): an update whose record carried another id wrote that id, and after a reopen it replaced the other row.
+#[test]
+#[ignore = "compiles a generated crate and the bindings, and runs node, python3 and go"]
+fn an_update_keeps_the_id_it_was_called_with_across_a_reopen() {
+    let bindings = BindingsApp::build("updateid");
+    bindings.run_all(&["mismatch", "mismatch-reopen"]);
+    drop(bindings);
+
+    let (bin, proj) = common::generate_compile("updateid", SCHEMA, DRIVER);
+    let out = Command::new(bin).arg(proj.join("data")).arg("mismatch").output().expect("run driver");
+    common::assert_driver_ok(&out, &proj, "an update stored the record's id instead of the called id");
 }
 
 struct BindingsApp {
@@ -110,40 +123,42 @@ impl BindingsApp {
         app
     }
 
-    fn run_all(&self, mode: &str) {
+    fn run_all(&self, modes: &[&str]) {
         let dir = &self.dir;
-        let data = |lang: &str| dir.join("data").join(format!("{mode}-{lang}"));
-        let node = Command::new("node")
-            .arg(dir.join("drive.js"))
-            .arg(dir.join("generated/napi"))
-            .arg(mode)
-            .arg(data("node"))
-            .output()
-            .expect("run node");
-        let python = Command::new("python3")
-            .arg(dir.join("drive.py"))
-            .arg(dir.join("generated/pyo3"))
-            .arg(mode)
-            .arg(data("python"))
-            .output()
-            .expect("run python3");
-        let go = Command::new(dir.join("generated/drive/drive"))
-            .arg(mode)
-            .arg(data("go"))
-            .output()
-            .expect("run the Go driver");
+        let data = |lang: &str| dir.join("data").join(format!("{}-{lang}", modes[0]));
         let mut failed = Vec::new();
-        for (lang, out) in [("Node", &node), ("Python", &python), ("Go", &go)] {
-            println!("{}", String::from_utf8_lossy(&out.stdout));
-            if !out.status.success() {
-                failed.push(format!(
-                    "{lang}:\n{}\n{}",
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                ));
+        for mode in modes {
+            let node = Command::new("node")
+                .arg(dir.join("drive.js"))
+                .arg(dir.join("generated/napi"))
+                .arg(mode)
+                .arg(data("node"))
+                .output()
+                .expect("run node");
+            let python = Command::new("python3")
+                .arg(dir.join("drive.py"))
+                .arg(dir.join("generated/pyo3"))
+                .arg(mode)
+                .arg(data("python"))
+                .output()
+                .expect("run python3");
+            let go = Command::new(dir.join("generated/drive/drive"))
+                .arg(mode)
+                .arg(data("go"))
+                .output()
+                .expect("run the Go driver");
+            for (lang, out) in [("Node", &node), ("Python", &python), ("Go", &go)] {
+                println!("{}", String::from_utf8_lossy(&out.stdout));
+                if !out.status.success() {
+                    failed.push(format!(
+                        "{lang} ({mode}):\n{}\n{}",
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    ));
+                }
             }
         }
-        assert!(failed.is_empty(), "binding checks failed ({mode}):\n{}", failed.join("\n"));
+        assert!(failed.is_empty(), "binding checks failed:\n{}", failed.join("\n"));
     }
 }
 
@@ -226,6 +241,19 @@ if (mode === 'link') {
   check('Node: countTag after a re-create is 2', JSON.stringify(counts()) === '[2,2]', JSON.stringify(counts()));
 }
 
+if (mode === 'mismatch') {
+  db.createPost({ id: 10, title: 'a', tags: null });
+  db.createPost({ id: 20, title: 'b', tags: null });
+  const r = attempt(() => db.updatePost(10, { id: 20, title: 'x', tags: null }));
+  check('Node: updatePost with another id in the record is accepted', r === 'accepted', r);
+  const got = db.getPost(10);
+  check('Node: the update keeps the id it was called with', got !== null && got.id === 10 && got.title === 'x', JSON.stringify(got));
+}
+if (mode === 'mismatch-reopen') {
+  const rows = db.allPost().map((p) => `${p.id}:${p.title}`).sort();
+  check('Node: after a reopen each id keeps its own row', JSON.stringify(rows) === JSON.stringify(['10:x', '20:b']), JSON.stringify(rows));
+}
+
 let pending = Promise.resolve();
 if (mode === 'update') {
   const gone = db.createTag({ name: 'gone', posts: null });
@@ -304,6 +332,16 @@ if mode == "link":
     back = [p.id for p in db.tag_posts(tag)]
     check("Python: the reverse side holds only the live link", back == [post], back)
     check("Python: unlinking a missing link is a no-op", db.unlink_post_tag(99, missing_tag) is False, "returned True")
+elif mode == "mismatch":
+    db.create_post({"id": 10, "title": "a", "tags": None})
+    db.create_post({"id": 20, "title": "b", "tags": None})
+    r = attempt(lambda: db.update_post(10, {"id": 20, "title": "x", "tags": None}))
+    check("Python: update_post with another id in the record is accepted", r == "accepted", r)
+    got = db.get_post(10)
+    check("Python: the update keeps the id it was called with", got is not None and (got.id, got.title) == (10, "x"), got and got.to_dict())
+elif mode == "mismatch-reopen":
+    rows = sorted(f"{p.id}:{p.title}" for p in db.all_post())
+    check("Python: after a reopen each id keeps its own row", rows == ["10:x", "20:b"], rows)
 elif mode == "update":
     gone = db.create_tag({"name": "gone", "posts": None})
     db.delete_tag(gone)
@@ -340,6 +378,7 @@ const GO_DRIVER: &str = r#"package main
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"forgedb"
@@ -428,6 +467,26 @@ func update(db *forgedb.DB) {
 	check("Go: a re-created id updates again", ok && err == nil, fmt.Sprint(ok, err))
 }
 
+func mismatch(db *forgedb.DB) {
+	db.InsertPost(forgedb.Post{Id: 10, Title: "a"})
+	db.InsertPost(forgedb.Post{Id: 20, Title: "b"})
+	ok, err := db.UpdatePost(10, forgedb.Post{Id: 20, Title: "x"})
+	check("Go: UpdatePost with another id in the record is accepted", ok && err == nil, fmt.Sprint(ok, err))
+	got, _ := db.GetPost(10)
+	check("Go: the update keeps the id it was called with", got != nil && got.Id == 10 && got.Title == "x", fmt.Sprint(got))
+}
+
+func mismatchReopen(db *forgedb.DB) {
+	posts, _ := db.AllPost()
+	rows := []string{}
+	for _, p := range posts {
+		rows = append(rows, fmt.Sprintf("%d:%s", p.Id, p.Title))
+	}
+	sort.Strings(rows)
+	got := strings.Join(rows, ",")
+	check("Go: after a reopen each id keeps its own row", got == "10:x,20:b", got)
+}
+
 func main() {
 	mode, data := os.Args[1], os.Args[2]
 	db, err := forgedb.Open(data)
@@ -442,6 +501,10 @@ func main() {
 		count(db)
 	case "update":
 		update(db)
+	case "mismatch":
+		mismatch(db)
+	case "mismatch-reopen":
+		mismatchReopen(db)
 	}
 	db.Commit()
 	db.Close()
@@ -607,6 +670,52 @@ async fn update(dir: std::path::PathBuf) {
     eq("Rust: a re-created id updates again", db.write().await.update_tag(gone, tag(gone, "renamed")), Ok(true));
 }
 
+fn titled(id: u64, title: &str) -> Post {
+    Post { id, title: title.to_string(), tags: () }
+}
+
+fn rows(db: &Database) -> Vec<(u64, String)> {
+    let mut rows: Vec<(u64, String)> = db.post.all().into_iter().map(|p| (p.id, p.title)).collect();
+    rows.sort();
+    rows
+}
+
+async fn mismatch(dir: std::path::PathBuf) {
+    {
+        let db = Arc::new(RwLock::new(Database::open_at(dir.clone())));
+        {
+            let mut w = db.write().await;
+            for (id, title) in [(10, "a"), (20, "b"), (30, "c"), (40, "d"), (50, "e"), (60, "f")] {
+                w.create_post(titled(id, title)).unwrap();
+            }
+            eq("Rust: update_post with another id in the record is Ok(true)", w.update_post(10, titled(20, "x")), Ok(true));
+            eq("Rust: storage update with another id in the record is Ok(true)", w.post.update(50, titled(60, "z")), Ok(true));
+            eq(
+                "Rust: the updates keep the ids they were called with",
+                (w.post.get(10).map(|p| (p.id, p.title)), w.post.get(50).map(|p| (p.id, p.title))),
+                (Some((10, "x".to_string())), Some((50, "z".to_string()))),
+            );
+        }
+        let body = serde_json::json!({ "id": 40, "title": "y" });
+        let status = call(api::create_router(db.clone()), Method::PUT, "/api/post/30", Some(body)).await;
+        eq("REST: PUT with another id in the body is 200", status, 200);
+        eq(
+            "REST: the PUT kept the id in the path",
+            db.read().await.post.get(30).map(|p| (p.id, p.title)),
+            Some((30, "y".to_string())),
+        );
+        let _ = db.write().await.commit();
+    }
+
+    let db = Database::open_at(dir);
+    let want: Vec<(u64, String)> = [(10, "x"), (20, "b"), (30, "y"), (40, "d"), (50, "z"), (60, "f")]
+        .into_iter()
+        .map(|(id, t)| (id, t.to_string()))
+        .collect();
+    eq("Rust: after a reopen each id keeps its own row", rows(&db), want);
+    eq("Rust: after a reopen no row was lost", db.post.live_count(), 6);
+}
+
 #[tokio::main]
 async fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("data dir arg"));
@@ -617,6 +726,7 @@ async fn main() {
         "link" => link(dir),
         "count" => count(dir).await,
         "update" => update(dir).await,
+        "mismatch" => mismatch(dir).await,
         other => panic!("unknown mode {other}"),
     }
 
