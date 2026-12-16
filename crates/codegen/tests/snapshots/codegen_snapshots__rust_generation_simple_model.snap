@@ -2096,6 +2096,8 @@ impl<'db> TxHandle<'db> {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         self.__mark_user();
         validate_user(&record)?;
         let __owner = id;
@@ -2630,6 +2632,8 @@ impl ConcurrentTxHandle {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         validate_user(&record)?;
         let __owner = id;
         let __unique_claim_0: (&'static str, &'static str, String) = (

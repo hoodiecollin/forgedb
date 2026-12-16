@@ -8313,6 +8313,8 @@ impl RustGenerator {
                         Some(r) => r,
                         None => return Ok(false),
                     };
+                    let mut record = record;
+                    record.#id_field = id;
                     #ts_gate
                     #validate_fn(&record)?;
                     let __owner = id;
@@ -8949,6 +8951,8 @@ impl RustGenerator {
                     Some(r) => r,
                     None => return Ok(false),
                 };
+                let mut record = record;
+                record.#id_field = id;
                 self.#mark_fn();
                 #ts_gate
                 #validate_fn(&record)?;

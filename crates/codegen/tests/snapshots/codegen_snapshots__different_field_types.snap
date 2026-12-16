@@ -1875,6 +1875,8 @@ impl<'db> TxHandle<'db> {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         self.__mark_complex_model();
         #[allow(unused_mut)]
         let mut record = record;
@@ -2346,6 +2348,8 @@ impl ConcurrentTxHandle {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);

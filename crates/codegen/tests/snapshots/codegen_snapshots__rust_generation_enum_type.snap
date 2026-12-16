@@ -2179,6 +2179,8 @@ impl<'db> TxHandle<'db> {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         self.__mark_order();
         validate_order(&record)?;
         let __owner = id;
@@ -2610,6 +2612,8 @@ impl ConcurrentTxHandle {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         validate_order(&record)?;
         let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();

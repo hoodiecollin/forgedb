@@ -5013,6 +5013,8 @@ impl<'db> TxHandle<'db> {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         self.__mark_user();
         validate_user(&record)?;
         let __owner = id;
@@ -5243,6 +5245,8 @@ impl<'db> TxHandle<'db> {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         self.__mark_post();
         validate_post(&record)?;
         let __owner = id;
@@ -5407,6 +5411,8 @@ impl<'db> TxHandle<'db> {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         self.__mark_tag();
         validate_tag(&record)?;
         let __owner = id;
@@ -5873,6 +5879,8 @@ impl ConcurrentTxHandle {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         validate_user(&record)?;
         let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
@@ -6111,6 +6119,8 @@ impl ConcurrentTxHandle {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         validate_post(&record)?;
         let __owner = id;
         if self.get_user(record.author).is_none() {
@@ -6279,6 +6289,8 @@ impl ConcurrentTxHandle {
             Some(r) => r,
             None => return Ok(false),
         };
+        let mut record = record;
+        record.id = id;
         validate_tag(&record)?;
         let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
