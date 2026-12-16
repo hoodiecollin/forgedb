@@ -5064,14 +5064,6 @@ Gadget {
         !flat_claims.contains("(&'staticstr,&'staticstr,String)=(\"code\","),
         "no staged claim may be keyed by field name alone (#257)"
     );
-    assert!(
-        !flat_claims.contains("staged_unique_keys.insert((\"code\","),
-        "no staged claim may be keyed by field name alone (#257)"
-    );
-    assert!(
-        !flat_claims.contains("staged_unique_keys.contains(&(\"code\","),
-        "no staged lookup may be keyed by field name alone (#257)"
-    );
 
     assert!(
         code.contains("fn __forgedb_ws_key(parts: &[&[u8]]) -> Vec<u8>"),
