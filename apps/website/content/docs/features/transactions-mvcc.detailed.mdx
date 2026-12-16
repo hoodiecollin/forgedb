@@ -31,11 +31,30 @@ points at it fails with `DanglingReference`. Tier-2 and Tier-3 handles overlay t
 buffer the same way, matched on model and id. Create the parent before the child.
 </Callout>
 
+`tx.delete_<model>` applies the parent's `@on_delete` rules the way `Database::delete_<model>`
+does, against the transaction's view. The children are the committed rows the foreign-key index
+returns, minus any the transaction has restaged since, plus staged rows whose foreign key names
+the parent. Cascade deletes and set-null updates go through the handle's own `delete_` and
+`update_` methods, so they are staged rows like any other and the Tier-1 truncate removes them on
+rollback. Recursion stops at `MAX_CASCADE_DEPTH`. The method still returns `bool`. A `restrict`
+violation returns `false`, stages nothing for that row, and is stored on the handle. `commit`
+then rolls back and returns `TxError::Validation(ReferencedByChildren)`; the optimistic and
+concurrent entry points return it before they ask the sequencer for a commit turn.
+
+Unique checks keep two sets per handle: values claimed by staged rows, and values released by
+staged deletes and by updates that change the value. A claim is refused if the value is already
+claimed in the transaction, or if a committed row other than the writer holds it and the
+transaction has not released it. Every check of a create or update, unique and foreign-key, runs
+before any claim is recorded, so a refused write leaves no claim behind. Claimed values enter the
+write set; released ones do not.
+
 ## Tier 2 — optimistic concurrent writers
 
 Tier 2 admits concurrent prepare with serialized commit. The `forgedb-txn` substrate crate provides a `CommitSequencer`: a transaction assembles a `WriteSet` and calls `try_commit(&ws)` at the serialized commit point. The sequencer assigns a monotonic commit LSN and checks the write-set's ids against an in-memory `id → last-committer` map. A `CommitOutcome::Conflict { key }` means another transaction committed a write to `key` first, so the loser runs the Tier-1 truncate and retries; a `CommitOutcome::Committed(lsn)` records the winner's ids into the map.
 
 The map is rebuilt empty on open and is never persisted — it tracks conflict state over in-flight transactions only, so a restart loses nothing that matters and Tier 2 adds no on-disk format. `CommitSequencer` is pure in-memory (no filesystem, no network). It knows no model or field; the ids it compares are opaque.
+
+The sequencer compares write sets only, so a read that must conflict is promoted into the write set. A foreign-key check in a concurrent handle records the parent row it read, and the commit adds that row's key next to the rows the transaction wrote. A concurrent delete of the parent writes the same key, so whichever of the two commits second gets `Conflict`: the child never commits against a deleted parent. The price is that two transactions referencing one parent also conflict, and the later one retries. Tier 3 builds its write set from the same handle, so the coordinator applies the same rule.
 
 ## Tier 3 — multi-process writers (single machine)
 
@@ -86,6 +105,9 @@ With the per-row barrier gone, the dominant remaining cost of one very large tra
   column: writers prepare in parallel but commit through a single serialized section, and that
   section includes the committing writer's fsync barrier. True parallel append would require
   segmented columns — a separate, larger effort, not a tuning knob.
+- **Writers that share a parent collide.** A referenced parent sits in each referencing
+  transaction's write set, so concurrent transactions that reference one parent conflict and all
+  but one retry.
 - **Single machine.** Tier 3 coordinates processes on one host over Unix sockets
   (`forgedb-coordinator`). Multi-machine writers — network transport plus consensus — are a separate
   future product, not this tier.
