@@ -54,7 +54,8 @@ are intentionally not normalized.
   manifest that a prior binary cannot read is breaking and bumps the owning crate's major,
   with a documented migration path.
 - The CLI that *generates* against a substrate version moves with the substrate — `forgedb
-  init` always pins versions the current CLI is known-compatible with.
+  generate` always pins versions the current CLI is known-compatible with, and rewrites the
+  pins on every run.
 
 At **1.0**, each substrate crate at `1.x` guarantees ABI + format compatibility within its
 major.
