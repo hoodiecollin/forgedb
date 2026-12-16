@@ -1894,8 +1894,8 @@ impl ConcurrentTxHandle {
     }
     pub fn get_product(&self, id: Uuid) -> Option<Product> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Product" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -1909,7 +1909,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.product.all_at(&self.snap.product);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Product" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows

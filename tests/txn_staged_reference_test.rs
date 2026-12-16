@@ -199,6 +199,28 @@ fn main() {
         check("transaction_concurrent refuses a parent it staged and deleted", is_dangling(&deleted, "author"), format!("{deleted:?}"));
     }
 
+    {
+        let mut db = Database::open_at(dir.join("concurrent_same_id"));
+        let t = db.create_ticket(Ticket { id: 0, title: "t".into() }).unwrap();
+        db.commit().unwrap();
+        let shared = db.shared();
+        let out = shared.transaction_concurrent(4, |tx| {
+            let n = tx.create_note(Note { id: 0, ticket: t, body: "first".into() })?;
+            check(
+                "transaction_concurrent: a staged row of another model with the same id does not hide the parent",
+                tx.get_ticket(t).is_some(),
+                format!("note {n}, ticket {t}"),
+            );
+            check(
+                "transaction_concurrent: all lists only rows of its own model",
+                tx.all_ticket().len() == 1,
+                format!("{:?}", tx.all_ticket()),
+            );
+            tx.create_note(Note { id: 0, ticket: t, body: "second".into() })
+        });
+        check("transaction_concurrent: a second child of a committed parent commits", out.is_ok(), format!("{out:?}"));
+    }
+
     let failures = unsafe { FAILURES };
     if failures > 0 {
         eprintln!("\n{failures} staged-reference check(s) failed");

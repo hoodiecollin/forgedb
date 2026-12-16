@@ -8286,8 +8286,8 @@ impl RustGenerator {
 
                 pub fn #get_fn(&self, id: #id_type) -> Option<#model_name> {
                     let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-                    for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-                        if __ib == &__id_bytes {
+                    for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+                        if *__t == #model_tag && __ib == &__id_bytes {
                             if *__del { return None; }
                             return serde_json::from_slice(__bytes).ok();
                         }
@@ -8300,7 +8300,10 @@ impl RustGenerator {
                     let __db = self.inner.read().unwrap();
                     let mut __rows = __db.#field.all_at(&self.snap.#snap_field);
                     drop(__db);
-                    for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+                    for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+                        if *__t != #model_tag {
+                            continue;
+                        }
                         let __id_bytes_ref: &Vec<u8> = __ib;
                         if *__del {
                             __rows.retain(|r| {
