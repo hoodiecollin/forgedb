@@ -9,15 +9,16 @@ ForgeDB's multi-tenancy is **physical**: one tenant per data directory, one serv
 
 Each tenant is its own data directory. A process is pointed at one root and serves only that tenant; the multiplexer is a reverse proxy out in front, not code inside ForgeDB. Turning tenancy on or off changes nothing about the generated code.
 
-The scaffolded `main.rs` is an env-driven server. Resolve the tenant, data root, and JWT config once, and it feeds both the data-directory open and the auth cross-check:
+The generated server is configured from the environment. It reads the tenant, data root, and JWT config once at startup, and that one reading feeds both the data-directory open and the auth cross-check:
 
 ```bash
-# run the compiled server binary (e.g. ./target/release/<app>), not a forgedb subcommand
+# run the compiled server binary, not a forgedb subcommand
+SERVER="$(forgedb build --release --print-artifact server)"
 FORGEDB_TENANT=acme \
-FORGEDB_DATA=/srv/tenants/acme \
+FORGEDB_DATA=/srv/tenants \
 FORGEDB_JWT_ISSUER=https://auth.example.com \
 FORGEDB_JWT_AUDIENCE=forgedb \
-  ./target/release/myapp
+  "$SERVER"
 ```
 
 <DiveDeeper summary="why the generated code never sees a tenant">

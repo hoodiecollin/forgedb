@@ -45,23 +45,26 @@ key, rather than a flag that reads as applied and is not. `targets` is required,
 my-app/
   schema.forge          starter schema (from --template)
   forgedb.toml          [project], [generate].targets, and the runtime knobs
-  .gitignore            generated/ is COMMITTED; data/ and *.a are not
+  .gitignore            generated/ is COMMITTED; /data/ and /target/ are not
   README.md
-  generated/            written by `forgedb generate`
+  generated/            empty; written by `forgedb generate`
   data/db/ data/wal/    the app's data directory
   Dockerfile            multi-stage, installs the pinned CLI and runs it
   .dockerignore
   docker-compose.yml
-  deploy/app.service    systemd unit
-  deploy/app.env
-  deploy/README.md
+  deploy/my-app.service systemd unit
+  deploy/my-app.env     its environment file
+  deploy/README.md      on-host install steps
 ```
 
+The systemd files are named after the last component of `<project_name>`.
+
 <Callout type="note" title="The deploy files drive the CLI, not cargo">
-The Dockerfile copies your schema and `forgedb.toml`, installs a pinned `forgedb`, then
-runs `forgedb generate` + `forgedb build` and copies out the path
-`forgedb build --print-artifact server` reports. It never runs `cargo build` on a crate
-of yours, because there is no crate of yours.
+The Dockerfile installs `forgedb` at the version that ran `init`, copies the project
+(`.dockerignore` drops `generated/` and `data/`), then runs `forgedb generate` and
+`forgedb build --release --print-artifact server` and copies out the path that command
+prints. It never runs `cargo build` on a crate of yours, because there is no crate of
+yours. See [deployment](/docs/reference/deployment/).
 </Callout>
 
 <Callout type="note" title="generated/ is committed">

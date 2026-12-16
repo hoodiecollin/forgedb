@@ -54,6 +54,9 @@ runtime and reconstructs that surface is not. If a feature needs one, redesign t
 
 - Rust edition 2024, toolchain pinned in `rust-toolchain.toml`. `Cargo.lock` is committed.
 - Bun for all JS and TypeScript; TypeScript only.
+- Go, Python, git-cliff, wasm-pack and cargo-insta are pinned in `devbox.json`, not installed
+  globally. The tracked `.envrc` loads them through direnv; without direnv, use
+  `devbox run -- <command>`. Personal environment values go in the ignored `.envrc.local`.
 - Go is required for the test suite (`tools/goguard` parses generated Go). A missing Go
   toolchain fails the tests; it never skips them.
 

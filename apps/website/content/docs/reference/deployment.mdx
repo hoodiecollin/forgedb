@@ -3,24 +3,37 @@ title: "Deployment"
 description: "Running a generated ForgeDB app in production — the Docker/compose path, the FORGEDB_* environment, graceful shutdown, and health checks."
 purpose: "reference"
 ---
-A ForgeDB-generated app is a single self-contained axum binary. `forgedb init` emits a
-blessed container path (multi-stage `Dockerfile`, `.dockerignore`, `docker-compose.yml`)
-and a 12-factor `main.rs` configured entirely from the environment. There is no runtime
-config file; the binary reads its settings from `FORGEDB_*` env vars.
+A ForgeDB-generated app is a single self-contained axum binary. `forgedb init` writes the
+deploy files for it: a multi-stage `Dockerfile`, `.dockerignore` and `docker-compose.yml`
+for containers, and a systemd unit for running on a host. There is no runtime config file;
+the binary reads its settings from `FORGEDB_*` env vars.
+
+Your project holds no Rust crate and no `main.rs`. `forgedb generate` writes the server's
+source into ForgeDB's build cache, `forgedb build` compiles it there, and
+`forgedb build --print-artifact server` prints the path of the binary. See
+[`forgedb build`](/docs/cli/build/).
 
 ## The environment
 
-The generated `src/main.rs` reads all config from the environment, opens its data
+The generated server reads all config from the environment at startup, opens its data
 directory, and serves the REST + WebSocket API plus the operational routes.
 
 | Var | Default | Purpose |
 |---|---|---|
 | `FORGEDB_HOST` | `127.0.0.1` | Bind host — set `0.0.0.0` in a container. |
 | `FORGEDB_PORT` | `3000` | Bind port. |
-| `FORGEDB_DATA` | `data` | Data directory (the per-tenant root). |
+| `FORGEDB_DATA` | `data` | Data directory (the per-tenant root). Relative paths resolve against the working directory. |
 | `FORGEDB_TENANT` | *(unset)* | Tenant this process serves → opens `<FORGEDB_DATA>/<tenant>`. |
 | `RUST_LOG` | `info` | Log level filter (`tracing-subscriber` env-filter). |
 | `FORGEDB_LOG_FORMAT` | *(text)* | Set `json` for machine-parseable log lines. |
+| `FORGEDB_SHUTDOWN_TIMEOUT` | `0` | Seconds to drain in-flight requests after `SIGINT`/`SIGTERM` before forcing exit. `0` waits without a limit. |
+| `FORGEDB_CORS_ORIGINS` | *(unset)* | Comma-separated origins allowed to call the API from a browser, or a single `*`. Unset adds no CORS layer, so browsers block cross-origin calls. An invalid value stops the server at startup. |
+
+<Callout type="warning" title="The server refuses a data directory inside the build cache">
+If the resolved data directory is under `$FORGEDB_HOME` (default `~/.forgedb`), the server
+exits at startup with an error. The build cache can be deleted at any time, and the database
+would go with it. Run from your project directory or set an absolute `FORGEDB_DATA`.
+</Callout>
 
 ### JWT tenant guard
 
@@ -48,33 +61,42 @@ exact exports.
 
 ## Operational routes (no auth)
 
-Three ops routes sit **outside** the JWT guard so load balancers and Kubernetes probes
+Four ops routes sit **outside** the JWT guard so load balancers and Kubernetes probes
 reach them without a token:
 
 | Route | Response | Use |
 |---|---|---|
 | `GET /health` | `{"status":"ok"}` | Liveness — never touches the DB. |
 | `GET /ready` | `{"status":"ready"}` | Readiness — acquires a read lock. |
-| `GET /metrics` | per-model row counts | Minimal JSON scrape (not Prometheus text in v1). |
+| `GET /metrics` | `model_count`, `total_rows`, `rows_per_model` | Minimal JSON scrape (not Prometheus text). `[server].metrics = false` removes the route. |
+| `GET /snapshot` | `{"watermarks": {"<Model>": <n>}}` | Current per-model watermarks, for `?as_of=` reads. |
 
 Point your liveness probe at `/health` and your readiness probe at `/ready`. Full route
-list: [Generated REST API](/docs/reference/rest-api/).
+list: [Generated REST API](/docs/reference/rest-api/). The `/metrics` switch is in
+[`[server]`](/docs/config/server/).
 
 ## Containers
 
-`forgedb init` writes a ready-to-build image. Generate before building — the build context
-expects the generated code present:
+`forgedb init` writes a ready-to-build image. The image generates and compiles the app
+itself, so there is no step to run first:
 
 ```bash
-forgedb generate all --output ./generated
 docker build -t myblog .
 docker run -p 3000:3000 -v myblog-data:/data myblog
 ```
 
-The generated `Dockerfile` is multi-stage: a `rust:1-slim` builder running `cargo build
---release --locked`, then a `debian:bookworm-slim` runtime carrying only `ca-certificates`
-+ `curl`. That runtime runs as a non-root `forgedb` user, mounts `/data` as a `VOLUME`,
-bakes `FORGEDB_HOST=0.0.0.0` as a default, and `HEALTHCHECK`s by curling `/health`.
+The scaffolded `Dockerfile` is multi-stage. The `rust:1-slim` builder installs the
+`forgedb` CLI at the version that ran `init` (`cargo install forgedb --version <v>
+--locked`), copies the project, and runs `forgedb generate` and then
+`forgedb build --release --print-artifact server`, copying out the binary path that command
+prints. `.dockerignore` drops `generated/` and `data/`, so the image always builds from a
+fresh generate of `schema.forge`. The CLI pin does not follow upgrades: bump the version in
+the `Dockerfile` when you upgrade ForgeDB.
+
+The `debian:bookworm-slim` runtime stage carries only `ca-certificates` and `curl`. It runs
+as a non-root `forgedb` user, mounts `/data` as a `VOLUME`, sets `FORGEDB_HOST=0.0.0.0`,
+`FORGEDB_PORT=3000` and `FORGEDB_DATA=/data`, and `HEALTHCHECK`s by curling `/health`. It
+also carries `/app/artifacts.json`, the build report from `forgedb build --report`.
 
 ### Compose
 
@@ -88,9 +110,11 @@ are present as commented environment entries — uncomment what you need.
 
 ## Graceful shutdown
 
-The server installs a `tracing` subscriber and drains in-flight requests on
-`SIGINT`/`SIGTERM` (`axum::serve(..).with_graceful_shutdown`), so a container stop or
-`Ctrl-C` never severs a connection mid-write.
+On `SIGINT` or `SIGTERM` the server stops accepting connections and drains in-flight
+requests (`axum::serve(..).with_graceful_shutdown`), so a container stop or `Ctrl-C` does
+not sever a connection mid-write. By default the drain has no time limit. Set
+`FORGEDB_SHUTDOWN_TIMEOUT` to bound it: once that many seconds pass after the signal, the
+process exits even if a request is still open.
 
 ## The single-writer contract
 
@@ -105,7 +129,8 @@ Scale a single tenant **vertically** (one process) and scale across tenants hori
 
 ```bash
 forgedb tenant create acme --root ./data          # make ./data/acme
-FORGEDB_TENANT=acme FORGEDB_DATA=./data ./myblog  # serve tenant acme
+SERVER="$(forgedb build --release --print-artifact server)"
+FORGEDB_TENANT=acme FORGEDB_DATA=./data "$SERVER" # serve tenant acme
 ```
 
 ## Reverse proxy / TLS

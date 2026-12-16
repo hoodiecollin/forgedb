@@ -209,7 +209,8 @@ in-process native bindings — PyO3, NAPI-RS, and cgo).
 
 A ForgeDB-generated app is **not** dependency-free: its generated Rust code links a set of
 small, schema-agnostic runtime crates published on crates.io (the "substrate").
-`forgedb init` pins these in the generated `Cargo.toml`, so you don't manage them by hand.
+`forgedb generate` pins these in the `Cargo.toml` files it writes into ForgeDB's build cache,
+so you don't manage them by hand.
 This table records what a given CLI generates against.
 
 | Crate | Version | Role |

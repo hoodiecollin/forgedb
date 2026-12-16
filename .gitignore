@@ -14,7 +14,8 @@ bun.lockb
 !examples/**/schema.forge
 generated/
 generated_*/
-.envrc
+.envrc.local
+!.envrc
 
 # The root-level package.json/turbo.json ignores above are for design-sync
 # artifacts. The inspector app is a real tracked JS app — carve it back in.
