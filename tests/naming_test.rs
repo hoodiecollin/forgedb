@@ -98,7 +98,6 @@ fn scenario_2_golden_package_names() {
         ("foo_services_blog", PackageKind::Core, "foo_services_blog-core"),
         ("foo_services_blog", PackageKind::Server, "foo_services_blog-server"),
         ("bar_api", PackageKind::Ffi, "bar_api-ffi"),
-        ("bar_api", PackageKind::Wasm, "bar_api-wasm"),
     ];
 
     for (app, kind, want) in VECTORS {
@@ -167,7 +166,6 @@ fn scenario_1_every_kind_is_cargo_legal() {
         PackageKind::Napi,
         PackageKind::Pyo3,
         PackageKind::Ffi,
-        PackageKind::Wasm,
         PackageKind::Transform { from: 0, to: 1 },
         PackageKind::Engine { from: 9, to: 10 },
     ];

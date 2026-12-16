@@ -50,17 +50,17 @@ fn sign(claims: serde_json::Value) -> String {
     encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap()
 }
 
-fn authenticator_for(process_tenant: &str) -> Authenticator {
-    let cfg = AuthConfig {
-        algorithms: vec![Algorithm::RS256],
+fn config_with_issuer_and_audience() -> AuthConfig {
+    AuthConfig {
         issuer: Some("https://idp.example".into()),
         audience: Some("forgedb".into()),
-        tenant_claim: "tenant".into(),
-        leeway_secs: 60,
-        required_claims: vec![],
-    };
+        ..AuthConfig::default()
+    }
+}
+
+fn authenticator_for(process_tenant: &str) -> Authenticator {
     let keys = KeySource::static_pem(None, TEST_PUB_PEM, Algorithm::RS256);
-    Authenticator::new(cfg, keys, process_tenant)
+    Authenticator::new(config_with_issuer_and_audience(), keys, process_tenant)
 }
 
 fn valid_claims(tenant: &str) -> serde_json::Value {
@@ -137,12 +137,131 @@ fn rejects_expired_token() {
     assert_eq!(err.status_code(), 401, "got {err:?}");
 }
 
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+// REGRESSION(#567): a token whose nbf lies in the future was accepted.
+#[test]
+fn rejects_token_not_yet_valid() {
+    let auth = authenticator_for("acme");
+    let mut claims = valid_claims("acme");
+    claims["nbf"] = json!(now_secs() + 3600);
+    let token = sign(claims);
+    let err = auth
+        .authenticate(&token)
+        .expect_err("a token whose nbf is an hour ahead must be rejected");
+    assert!(matches!(err, AuthError::Invalid(_)), "got {err:?}");
+}
+
+// REGRESSION(#614): a token with no iss claim passed a configured issuer check.
+#[test]
+fn rejects_missing_issuer_when_issuer_configured() {
+    let auth = authenticator_for("acme");
+    let mut claims = valid_claims("acme");
+    claims.as_object_mut().unwrap().remove("iss");
+    let err = auth
+        .authenticate(&sign(claims))
+        .expect_err("a token without iss must be rejected when an issuer is configured");
+    assert!(matches!(err, AuthError::Invalid(_)), "got {err:?}");
+    assert_eq!(err.status_code(), 401);
+}
+
+// REGRESSION(#614): a token with no aud claim passed a configured audience check.
+#[test]
+fn rejects_missing_audience_when_audience_configured() {
+    let auth = authenticator_for("acme");
+    let mut claims = valid_claims("acme");
+    claims.as_object_mut().unwrap().remove("aud");
+    let err = auth
+        .authenticate(&sign(claims))
+        .expect_err("a token without aud must be rejected when an audience is configured");
+    assert!(matches!(err, AuthError::Invalid(_)), "got {err:?}");
+    assert_eq!(err.status_code(), 401);
+}
+
+#[test]
+fn accepts_missing_issuer_when_allowed() {
+    let mut cfg = config_with_issuer_and_audience();
+    cfg.allow_missing_issuer = true;
+    let auth = Authenticator::new(cfg, KeySource::static_pem(None, TEST_PUB_PEM, Algorithm::RS256), "acme");
+    let mut claims = valid_claims("acme");
+    claims.as_object_mut().unwrap().remove("iss");
+    auth.authenticate(&sign(claims))
+        .expect("allow_missing_issuer must accept a token without iss");
+}
+
+#[test]
+fn accepts_missing_audience_when_allowed() {
+    let mut cfg = config_with_issuer_and_audience();
+    cfg.allow_missing_audience = true;
+    let auth = Authenticator::new(cfg, KeySource::static_pem(None, TEST_PUB_PEM, Algorithm::RS256), "acme");
+    let mut claims = valid_claims("acme");
+    claims.as_object_mut().unwrap().remove("aud");
+    auth.authenticate(&sign(claims))
+        .expect("allow_missing_audience must accept a token without aud");
+}
+
+#[test]
+fn allow_missing_issuer_still_rejects_a_wrong_issuer() {
+    let mut cfg = config_with_issuer_and_audience();
+    cfg.allow_missing_issuer = true;
+    let auth = Authenticator::new(cfg, KeySource::static_pem(None, TEST_PUB_PEM, Algorithm::RS256), "acme");
+    let mut claims = valid_claims("acme");
+    claims["iss"] = json!("https://evil.example");
+    let err = auth
+        .authenticate(&sign(claims))
+        .expect_err("allow_missing_issuer must not relax the value check");
+    assert!(matches!(err, AuthError::Invalid(_)), "got {err:?}");
+}
+
+#[test]
+fn allow_missing_audience_still_rejects_a_wrong_audience() {
+    let mut cfg = config_with_issuer_and_audience();
+    cfg.allow_missing_audience = true;
+    let auth = Authenticator::new(cfg, KeySource::static_pem(None, TEST_PUB_PEM, Algorithm::RS256), "acme");
+    let mut claims = valid_claims("acme");
+    claims["aud"] = json!("someone-else");
+    let err = auth
+        .authenticate(&sign(claims))
+        .expect_err("allow_missing_audience must not relax the value check");
+    assert!(matches!(err, AuthError::Invalid(_)), "got {err:?}");
+}
+
+#[test]
+fn missing_issuer_and_audience_pass_when_neither_is_configured() {
+    let cfg = AuthConfig {
+        issuer: None,
+        audience: None,
+        ..config_with_issuer_and_audience()
+    };
+    let auth = Authenticator::new(cfg, KeySource::static_pem(None, TEST_PUB_PEM, Algorithm::RS256), "acme");
+    let token = sign(json!({ "sub": "u", "exp": FAR_FUTURE_EXP, "tenant": "acme" }));
+    auth.authenticate(&token)
+        .expect("with no issuer or audience configured, iss and aud are not required");
+}
+
+#[test]
+fn accepts_nbf_within_leeway() {
+    let auth = authenticator_for("acme");
+    let mut claims = valid_claims("acme");
+    claims["nbf"] = json!(now_secs() + 30);
+    let token = sign(claims);
+    auth.authenticate(&token)
+        .expect("an nbf 30s ahead is inside the 60s leeway and must be accepted");
+}
+
 #[test]
 fn rejects_algorithm_off_the_allowlist() {
     let cfg = AuthConfig {
         algorithms: vec![Algorithm::ES256],
         issuer: None,
         audience: None,
+        allow_missing_issuer: false,
+        allow_missing_audience: false,
         tenant_claim: "tenant".into(),
         leeway_secs: 60,
         required_claims: vec![],
@@ -171,6 +290,8 @@ fn enforces_required_custom_claims() {
         algorithms: vec![Algorithm::RS256],
         issuer: None,
         audience: None,
+        allow_missing_issuer: false,
+        allow_missing_audience: false,
         tenant_claim: "tenant".into(),
         leeway_secs: 60,
         required_claims: vec!["org_id".into()],
@@ -193,6 +314,8 @@ fn roles_from_space_delimited_scope() {
         algorithms: vec![Algorithm::RS256],
         issuer: None,
         audience: None,
+        allow_missing_issuer: false,
+        allow_missing_audience: false,
         tenant_claim: "tenant".into(),
         leeway_secs: 60,
         required_claims: vec![],

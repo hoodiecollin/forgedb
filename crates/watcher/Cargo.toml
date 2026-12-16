@@ -1,6 +1,6 @@
 [package]
 name = "forgedb-watcher"
-version = "0.3.0"
+version = "0.3.1"
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 description = "File watcher and schema regenerator for ForgeDB"
@@ -11,5 +11,5 @@ categories = ["database", "filesystem"]
 [dependencies]
 notify = "8.2"
 crossbeam-channel = "0.5"
-forgedb-parser = { path = "../parser", version = "0.4.0" }
+forgedb-parser = { path = "../parser", version = "0.4.1" }
 tracing = "0.1"

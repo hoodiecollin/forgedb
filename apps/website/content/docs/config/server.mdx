@@ -1,0 +1,55 @@
+---
+title: "[server]"
+description: "The [server] table — list page limits, the /metrics endpoint, and whether unknown query keys are refused, baked into the generated REST server at generate time."
+purpose: "reference"
+---
+The `[server]` table shapes the generated REST server in `api.rs`. Like `[runtime]`, it is
+baked in at generate time, so change a key and run `forgedb generate` for it to take effect.
+The defaults below are what you get with no `[server]` table at all.
+
+```toml
+[server]
+page_default_limit = 50             # Tier B: list page size when ?limit= is absent
+page_max_limit = 1000               # Tier B: the largest ?limit= a list honors
+metrics = true                      # Tier A: emit the /metrics route
+allow_unknown_query_params = false  # Tier A: refuse query keys the server does not know
+```
+
+## Keys
+
+| Key | Type | Default | Tier | Meaning |
+|---|---|---|---|---|
+| `page_default_limit` | usize | `50` | B | Rows on a list page when the request has no `?limit=`. |
+| `page_max_limit` | usize | `1000` | B | Upper bound a `?limit=` is clamped to. |
+| `metrics` | bool | `true` | A | Emit `GET /metrics`. When `false`, the handler and its route are not generated. |
+| `allow_unknown_query_params` | bool | `false` | A | Ignore query keys a route does not recognise instead of answering `400`. |
+
+## `allow_unknown_query_params` (Tier A, default off)
+
+By default the generated server refuses a query key it does not recognise. A list request
+accepts the model's filterable fields plus `limit`, `offset`, `sort`, `order`, `as_of`, and
+`projection` (the last only when the model declares a projection). `/subscribe` and
+`/live-query` accept only the filterable fields. Anything else, such as a misspelled field, is
+a `400` that names the key and lists the accepted ones. The point is that a typo never
+returns an unfiltered result as if no filter had been asked for.
+
+Some deployments cannot control every key. A CDN or proxy in front of the server may append
+cache-busting or `utm_*` tracking parameters, and under the default every such request
+fails. Set `allow_unknown_query_params = true` and the server ignores keys it does not know,
+on the list routes and on both WebSocket routes. The generated refusal code is then left
+out of `api.rs` entirely.
+
+The cost is the protection the default gives you. With the switch on, `?titel=x` returns
+every row, exactly as if you had sent no filter.
+
+<Callout type="note" title="A recognised key with a bad value is still a 400">
+The switch covers keys only. `?sort=` naming a field that is not sortable, `?order=` with a
+value other than `asc` or `desc`, an unknown `?projection=`, and a non-numeric `?as_of=` stay
+`400` either way. A proxy does not add those keys, and answering them would return rows in an
+order or shape the client did not ask for.
+</Callout>
+
+## Related
+
+- [Generated REST API](/docs/reference/rest-api/): the routes and query parameters these keys shape.
+- [Configuration overview](/docs/config/overview/): binding-time tiers and how `forgedb.toml` is found.

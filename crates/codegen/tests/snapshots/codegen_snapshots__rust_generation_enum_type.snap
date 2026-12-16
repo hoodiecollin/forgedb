@@ -13,7 +13,21 @@ const WAL_CHECKPOINT_INTERVAL: u64 = 1000;
 const COMPACTION_DEAD_THRESHOLD: u64 = 1000;
 const COMPACTION_DEAD_CEILING_FACTOR: u64 = 4;
 const EXPECTED_SCHEMA_VERSION: u32 = 1;
-const EXPECTED_ENGINE_VERSION: u32 = 2;
+const EXPECTED_ENGINE_VERSION: u32 = 3;
+fn __forgedb_take<const N: usize>(__b: &[u8], __at: usize) -> [u8; N] {
+    let mut __a = [0u8; N];
+    __a.copy_from_slice(&__b[__at..__at + N]);
+    __a
+}
+#[cold]
+#[inline(never)]
+fn __forgedb_corrupt(__model: &str, __field: &str, __row: usize, __byte: u8) -> ! {
+    panic!(
+        "ForgeDB: {}.{} at row {} holds the byte {:#04x}, which is not a valid \
+                 presence, bool or enum byte; the column file is corrupt",
+        __model, __field, __row, __byte
+    )
+}
 fn __forgedb_default_ts() -> Timestamp {
     Timestamp::from_micros(0)
 }
@@ -181,6 +195,16 @@ impl OrderStatus {
             }
         }
     }
+    fn __try_from_u8(__b: u8) -> Option<OrderStatus> {
+        Some(
+            match __b {
+                0u8 => OrderStatus::Pending,
+                1u8 => OrderStatus::Paid,
+                2u8 => OrderStatus::Shipped,
+                _ => return None,
+            },
+        )
+    }
 }
 #[repr(C)]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -251,7 +275,7 @@ impl OrderStorage {
                 .expect("Failed to create fixed column"),
             prev_status_col: FixedColumn::new(
                     root.join("order/fixed/enum_3.bin"),
-                    2usize,
+                    1usize,
                 )
                 .expect("Failed to create fixed column"),
             status_index: std::sync::Arc::new(std::collections::HashMap::new()),
@@ -337,7 +361,7 @@ impl OrderStorage {
                 .expect("Failed to create fixed column"),
             prev_status_col: FixedColumn::new(
                     root.join("order/fixed/enum_3.bin"),
-                    2usize,
+                    1usize,
                 )
                 .expect("Failed to create fixed column"),
             status_index: std::sync::Arc::new(std::collections::HashMap::new()),
@@ -379,8 +403,8 @@ impl OrderStorage {
             value_size : 1usize, kind : forgedb_storage::ColumnKind::Fixed, relative_path
             : "fixed/enum_2.bin".to_string(), }, forgedb_storage::ColumnMetadata { name :
             "prev_status".to_string(), column_type :
-            forgedb_storage::ColumnType::FixedBytes(2usize), column_index : 3usize,
-            value_size : 2usize, kind : forgedb_storage::ColumnKind::Fixed, relative_path
+            forgedb_storage::ColumnType::FixedBytes(1usize), column_index : 3usize,
+            value_size : 1usize, kind : forgedb_storage::ColumnKind::Fixed, relative_path
             : "fixed/enum_3.bin".to_string(), }
         ];
         let __manifest_abs = root.join("order/manifest.json");
@@ -452,12 +476,13 @@ impl OrderStorage {
             .append_bytes(&[record.status.__to_u8()])
             .expect("Failed to append to column");
         {
-            let bytes: [u8; 2] = match &record.prev_status {
-                Some(v) => [1u8, v.__to_u8()],
-                None => [0u8, 0u8],
+            let mut __fx = [0u8; 1usize];
+            __fx[0] = match &record.prev_status {
+                None => 0u8,
+                Some(__fx_x0) => __fx_x0.__to_u8() + 1,
             };
             self.prev_status_col
-                .append_bytes(&bytes)
+                .append_bytes(&__fx)
                 .expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
@@ -533,12 +558,13 @@ impl OrderStorage {
             .append_bytes(&[record.status.__to_u8()])
             .expect("Failed to append to column");
         {
-            let bytes: [u8; 2] = match &record.prev_status {
-                Some(v) => [1u8, v.__to_u8()],
-                None => [0u8, 0u8],
+            let mut __fx = [0u8; 1usize];
+            __fx[0] = match &record.prev_status {
+                None => 0u8,
+                Some(__fx_x0) => __fx_x0.__to_u8() + 1,
             };
             self.prev_status_col
-                .append_bytes(&bytes)
+                .append_bytes(&__fx)
                 .expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
@@ -653,12 +679,13 @@ impl OrderStorage {
             .append_bytes(&[record.status.__to_u8()])
             .expect("Failed to append to column");
         {
-            let bytes: [u8; 2] = match &record.prev_status {
-                Some(v) => [1u8, v.__to_u8()],
-                None => [0u8, 0u8],
+            let mut __fx = [0u8; 1usize];
+            __fx[0] = match &record.prev_status {
+                None => 0u8,
+                Some(__fx_x0) => __fx_x0.__to_u8() + 1,
             };
             self.prev_status_col
-                .append_bytes(&bytes)
+                .append_bytes(&__fx)
                 .expect("Failed to append to column");
         }
         self.tombstones.append(true).expect("Failed to append tombstone");
@@ -777,8 +804,8 @@ impl OrderStorage {
         }
         while self.prev_status_col.len() < __anchor {
             self.prev_status_col
-                .append_bytes(&[0u8, 0u8])
-                .expect("Failed to backfill enum column");
+                .append_bytes(&[0u8; 1usize])
+                .expect("Failed to backfill column");
         }
         self.id_col
             .truncate_to_rows(__anchor)
@@ -823,12 +850,13 @@ impl OrderStorage {
                     .append_bytes(&[record.status.__to_u8()])
                     .expect("Failed to append to column");
                 {
-                    let bytes: [u8; 2] = match &record.prev_status {
-                        Some(v) => [1u8, v.__to_u8()],
-                        None => [0u8, 0u8],
+                    let mut __fx = [0u8; 1usize];
+                    __fx[0] = match &record.prev_status {
+                        None => 0u8,
+                        Some(__fx_x0) => __fx_x0.__to_u8() + 1,
                     };
                     self.prev_status_col
-                        .append_bytes(&bytes)
+                        .append_bytes(&__fx)
                         .expect("Failed to append to column");
                 }
                 self.tombstones
@@ -1100,12 +1128,13 @@ impl OrderStorage {
             .append_bytes(&[record.status.__to_u8()])
             .expect("Failed to append to column");
         {
-            let bytes: [u8; 2] = match &record.prev_status {
-                Some(v) => [1u8, v.__to_u8()],
-                None => [0u8, 0u8],
+            let mut __fx = [0u8; 1usize];
+            __fx[0] = match &record.prev_status {
+                None => 0u8,
+                Some(__fx_x0) => __fx_x0.__to_u8() + 1,
             };
             self.prev_status_col
-                .append_bytes(&bytes)
+                .append_bytes(&__fx)
                 .expect("Failed to append to column");
         }
         self.tombstones.append(deleted).expect("Failed to append tombstone");
@@ -1144,15 +1173,22 @@ impl OrderStorage {
                 .expect("Failed to read from column");
             OrderStatus::__from_u8(bytes[0])
         };
-        let prev_status_value = {
-            let bytes = self
+        let prev_status_value: Option<OrderStatus> = {
+            let __fx_raw = self
                 .prev_status_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            if bytes.first() == Some(&1u8) {
-                Some(OrderStatus::__from_u8(bytes[1]))
-            } else {
-                None
+            let __fx: &[u8] = &__fx_raw;
+            match __fx[0] {
+                0u8 => None,
+                __fx_b0 => {
+                    match OrderStatus::__try_from_u8(__fx_b0 - 1) {
+                        Some(__fx_v) => Some(__fx_v),
+                        None => {
+                            __forgedb_corrupt("Order", "prev_status", row_index, __fx_b0)
+                        }
+                    }
+                }
             }
         };
         Some(Order {
@@ -1346,15 +1382,27 @@ impl OrderStorage {
                     .expect("Failed to read from column");
                 OrderStatus::__from_u8(bytes[0])
             };
-            let prev_status_value = {
-                let bytes = __bufs
+            let prev_status_value: Option<OrderStatus> = {
+                let __fx_raw = __bufs
                     .prev_status_col
                     .read_bytes(__slot)
                     .expect("Failed to read from column");
-                if bytes.first() == Some(&1u8) {
-                    Some(OrderStatus::__from_u8(bytes[1]))
-                } else {
-                    None
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    __fx_b0 => {
+                        match OrderStatus::__try_from_u8(__fx_b0 - 1) {
+                            Some(__fx_v) => Some(__fx_v),
+                            None => {
+                                __forgedb_corrupt(
+                                    "Order",
+                                    "prev_status",
+                                    __rows[__slot],
+                                    __fx_b0,
+                                )
+                            }
+                        }
+                    }
                 }
             };
             let __row_ref = OrderScanRef {
@@ -1438,15 +1486,27 @@ impl OrderStorage {
                     .expect("Failed to read from column");
                 OrderStatus::__from_u8(bytes[0])
             };
-            let prev_status_value = {
-                let bytes = __bufs
+            let prev_status_value: Option<OrderStatus> = {
+                let __fx_raw = __bufs
                     .prev_status_col
                     .read_bytes(__slot)
                     .expect("Failed to read from column");
-                if bytes.first() == Some(&1u8) {
-                    Some(OrderStatus::__from_u8(bytes[1]))
-                } else {
-                    None
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    __fx_b0 => {
+                        match OrderStatus::__try_from_u8(__fx_b0 - 1) {
+                            Some(__fx_v) => Some(__fx_v),
+                            None => {
+                                __forgedb_corrupt(
+                                    "Order",
+                                    "prev_status",
+                                    __rows[__slot],
+                                    __fx_b0,
+                                )
+                            }
+                        }
+                    }
                 }
             };
             let __row_ref = OrderScanRef {
@@ -1545,15 +1605,27 @@ impl OrderStorage {
                     .expect("Failed to read from column");
                 OrderStatus::__from_u8(bytes[0])
             };
-            let prev_status_value = {
-                let bytes = __bufs
+            let prev_status_value: Option<OrderStatus> = {
+                let __fx_raw = __bufs
                     .prev_status_col
                     .read_bytes(__pslot)
                     .expect("Failed to read from column");
-                if bytes.first() == Some(&1u8) {
-                    Some(OrderStatus::__from_u8(bytes[1]))
-                } else {
-                    None
+                let __fx: &[u8] = &__fx_raw;
+                match __fx[0] {
+                    0u8 => None,
+                    __fx_b0 => {
+                        match OrderStatus::__try_from_u8(__fx_b0 - 1) {
+                            Some(__fx_v) => Some(__fx_v),
+                            None => {
+                                __forgedb_corrupt(
+                                    "Order",
+                                    "prev_status",
+                                    __rows[__start..__end][__pslot],
+                                    __fx_b0,
+                                )
+                            }
+                        }
+                    }
                 }
             };
             __views
@@ -1647,15 +1719,22 @@ impl OrderStorageReader {
                 .expect("Failed to read from column");
             OrderStatus::__from_u8(bytes[0])
         };
-        let prev_status_value = {
-            let bytes = self
+        let prev_status_value: Option<OrderStatus> = {
+            let __fx_raw = self
                 .prev_status_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            if bytes.first() == Some(&1u8) {
-                Some(OrderStatus::__from_u8(bytes[1]))
-            } else {
-                None
+            let __fx: &[u8] = &__fx_raw;
+            match __fx[0] {
+                0u8 => None,
+                __fx_b0 => {
+                    match OrderStatus::__try_from_u8(__fx_b0 - 1) {
+                        Some(__fx_v) => Some(__fx_v),
+                        None => {
+                            __forgedb_corrupt("Order", "prev_status", row_index, __fx_b0)
+                        }
+                    }
+                }
             }
         };
         Some(Order {
@@ -2591,13 +2670,11 @@ impl Database {
         Ok(__row_index_pairs)
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub struct CoordinatedDatabase {
     shared: SharedDatabase,
     coordinator: std::sync::Arc<forgedb_coordinator::client::CoordinatorClient>,
     last_refreshed_lsn: std::sync::atomic::AtomicU64,
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl CoordinatedDatabase {
     pub fn transaction_coordinated<T>(
         &self,
@@ -2761,7 +2838,6 @@ impl CoordinatedDatabase {
         Err(TxError::Conflict)
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl Database {
     pub(crate) fn __peer_refresh(&mut self) {
         let __from = self.order.row_count;

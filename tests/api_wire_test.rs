@@ -736,7 +736,12 @@ async fn main() {
     );
 
     let uri = "/api/widget?projection=card";
-    check(uri, call(router(), uri).await, 200, &live_page);
+    check(
+        uri,
+        call(router(), uri).await,
+        400,
+        r#"{"error":"unknown query parameter `projection`; accepted parameters: limit, offset, sort, order, as_of, id, label, price, tier, made_at, checksum, serial"}"#,
+    );
 
     let item_a = format!(r#"{{"id":"{ITEM_A}","sku":"sku-a","vendor":"acme"}}"#);
     let item_b = format!(r#"{{"id":"{ITEM_B}","sku":"sku-b","vendor":"acme"}}"#);

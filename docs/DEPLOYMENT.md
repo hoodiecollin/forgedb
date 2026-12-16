@@ -65,7 +65,7 @@ same reason — it has two defensible readings.
 ### WebSocket routes use the same list, but the default differs
 
 Browsers neither preflight a WebSocket handshake nor apply CORS to one, so
-`/subscribe/<model>`, `/live-query/<model>` and `/replicate` check the `Origin` header
+`/subscribe/<model>` and `/live-query/<model>` check the `Origin` header
 themselves — against the **same** `FORGEDB_CORS_ORIGINS` list.
 
 Note the deliberate asymmetry with unset config: HTTP is effectively closed
@@ -75,21 +75,26 @@ deployments, so it stays open until you set the variable.
 
 When the list *is* set, a handshake carrying a disallowed `Origin` is refused **403
 before the upgrade**. A handshake carrying **no** `Origin` is accepted: native
-`/replicate` followers, CLI tools and tests send none, and rejecting them buys nothing
+clients, CLI tools and tests send none, and rejecting them buys nothing
 — an attacker who controls the client controls the header. Origin checking defends the
 browser threat model, where the browser sets the header and the page cannot forge it.
 It is not a substitute for the JWT guard, which proves *who* is calling rather than
 *which page* is calling — a token-bearing page on a hostile origin passes auth.
 
 **JWT tenant guard** (verify-only — ForgeDB verifies tokens your IdP issues, it
-never issues them). Enabled when `FORGEDB_JWT_PUBKEY` is set:
+never issues them). Enabled when `FORGEDB_JWT_PUBKEY` or `FORGEDB_JWKS_URL` is set; if
+both are set, the static PEM key is used:
 
 | Var | Default | Purpose |
 |---|---|---|
 | `FORGEDB_JWT_PUBKEY` | *(unset)* | path to the IdP's PEM public (verification) key |
-| `FORGEDB_JWT_ALG` | `RS256` | signature algorithm (asymmetric only) |
-| `FORGEDB_JWT_ISSUER` | *(unset)* | expected `iss` |
-| `FORGEDB_JWT_AUDIENCE` | *(unset)* | expected `aud` |
+| `FORGEDB_JWKS_URL` | *(unset)* | JWKS endpoint; fetched at startup, and the server refuses to start if the fetch fails |
+| `FORGEDB_JWKS_REFRESH_SECS` | `300` | seconds between JWKS re-fetches for key rotation; a failed refresh keeps the current keys; `0` never refreshes |
+| `FORGEDB_JWT_ALGS` | `RS256` | comma-separated allowed signature algorithms (asymmetric only); a static PEM key is read as the first one; the singular `FORGEDB_JWT_ALG` is still read when this is unset |
+| `FORGEDB_JWT_ISSUER` | *(unset)* | expected `iss`; a token without `iss` is rejected |
+| `FORGEDB_JWT_AUDIENCE` | *(unset)* | expected `aud`; a token without `aud` is rejected |
+| `FORGEDB_JWT_ALLOW_MISSING_ISSUER` | `false` | `true` accepts a token with no `iss` |
+| `FORGEDB_JWT_ALLOW_MISSING_AUDIENCE` | `false` | `true` accepts a token with no `aud` |
 | `FORGEDB_TENANT_CLAIM` | `tenant` | claim carrying the tenant id |
 | `FORGEDB_JWT_LEEWAY` | `60` | clock-skew leeway (seconds) |
 
@@ -210,7 +215,7 @@ persistence, no log management).
 
 The bundled-nginx model is gone. Terminate TLS and route hosts/subdomains with
 nginx or Caddy in front of the bound port. Forward the `Upgrade`/`Connection`
-headers so the change-feed / live-query / replication **WebSocket** routes work,
+headers so the change-feed and live-query **WebSocket** routes work,
 and forward `Authorization` for the JWT guard:
 
 ```caddy

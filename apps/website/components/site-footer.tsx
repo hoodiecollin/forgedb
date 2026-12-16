@@ -18,7 +18,7 @@ const cols: { title: string; links: { title: string; href: string }[] }[] = [
       { title: "Durability", href: "/docs/features/durability/" },
       { title: "Transactions & MVCC", href: "/docs/features/transactions-mvcc/" },
       { title: "Live queries", href: "/docs/features/live-queries/" },
-      { title: "Browser replica", href: "/docs/features/browser-replica/" },
+      { title: "Backup & restore", href: "/docs/features/backup-restore/" },
     ],
   },
   {

@@ -72,6 +72,8 @@ pub struct AuthConfig {
     pub enabled: bool,
     pub issuer: Option<String>,
     pub audience: Option<String>,
+    pub allow_missing_issuer: Option<bool>,
+    pub allow_missing_audience: Option<bool>,
     pub tenant_claim: Option<String>,
     pub jwks_url: Option<String>,
     pub jwks_refresh_secs: Option<u64>,
@@ -100,6 +102,12 @@ impl AuthConfig {
         }
         if let Some(aud) = &self.audience {
             out.push(("FORGEDB_JWT_AUDIENCE".to_string(), aud.clone()));
+        }
+        if let Some(allow) = self.allow_missing_issuer {
+            out.push(("FORGEDB_JWT_ALLOW_MISSING_ISSUER".to_string(), allow.to_string()));
+        }
+        if let Some(allow) = self.allow_missing_audience {
+            out.push(("FORGEDB_JWT_ALLOW_MISSING_AUDIENCE".to_string(), allow.to_string()));
         }
         if let Some(claim) = &self.tenant_claim {
             out.push(("FORGEDB_TENANT_CLAIM".to_string(), claim.clone()));
@@ -145,13 +153,7 @@ pub struct ServerConfig {
     pub page_default_limit: Option<usize>,
     pub page_max_limit: Option<usize>,
     pub metrics: Option<bool>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct WasmConfig {
-    pub commit_debounce_ms: Option<u64>,
-    pub commit_max_frames: Option<u64>,
+    pub allow_unknown_query_params: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -195,7 +197,7 @@ pub struct ForgeConfig {
     #[serde(default)]
     pub server: ServerConfig,
     #[serde(default)]
-    pub wasm: WasmConfig,
+    pub wasm: Option<Spanned<toml::Value>>,
     #[serde(default)]
     pub placement: PlacementConfig,
     #[serde(default)]
@@ -245,18 +247,15 @@ impl ForgeConfig {
                 .unwrap_or(d.page_default_limit),
             page_max_limit: self.server.page_max_limit.unwrap_or(d.page_max_limit),
             metrics: self.server.metrics.unwrap_or(d.metrics),
-            wasm_commit_debounce_ms: self
-                .wasm
-                .commit_debounce_ms
-                .unwrap_or(d.wasm_commit_debounce_ms),
-            wasm_commit_max_frames: self
-                .wasm
-                .commit_max_frames
-                .unwrap_or(d.wasm_commit_max_frames),
+            allow_unknown_query_params: self
+                .server
+                .allow_unknown_query_params
+                .unwrap_or(d.allow_unknown_query_params),
             replication_log_retention: self
                 .runtime
                 .replication_log_retention
                 .unwrap_or(d.replication_log_retention),
+            raw_fixed_layout: d.raw_fixed_layout,
         })
     }
 }
@@ -287,6 +286,10 @@ pub fn parse_config(content: &str, path: &std::path::Path) -> Result<ForgeConfig
 
     if let Some(removed) = &config.generate.schema {
         return Err(removal_error(content, path, removed.span().start));
+    }
+
+    if let Some(retired) = &config.wasm {
+        return Err(retired_wasm_table_error(content, path, retired.span().start));
     }
 
     if config.generate.targets.is_none() {
@@ -338,6 +341,22 @@ fn removal_error(content: &str, path: &std::path::Path, offset: usize) -> CliErr
         path.display(),
         line,
         column
+    ))
+}
+
+fn retired_wasm_table_error(content: &str, path: &std::path::Path, offset: usize) -> CliError {
+    let (line, column) = content
+        .find("[wasm]")
+        .map(|header| line_col(content, header))
+        .unwrap_or_else(|| key_position(content, offset));
+    CliError::ConfigDiagnostic(format!(
+        "{}:{}:{}: the `[wasm]` table was removed.\n\n\
+         It tuned the browser read-replica's commit batching. {}\n\n\
+         Delete the `[wasm]` table from this file.",
+        path.display(),
+        line,
+        column,
+        crate::targets::BROWSER_REMOVAL
     ))
 }
 
@@ -404,10 +423,7 @@ max_retries = 7
 page_default_limit = 25
 page_max_limit = 500
 metrics = false
-
-[wasm]
-commit_debounce_ms = 500
-commit_max_frames = 40
+allow_unknown_query_params = true
 "#;
         let cfg: ForgeConfig = toml::from_str(src).unwrap();
         let gc = cfg.gen_config().unwrap();
@@ -425,10 +441,10 @@ commit_max_frames = 40
                 page_default_limit: 25,
                 page_max_limit: 500,
                 metrics: false,
-                wasm_commit_debounce_ms: 500,
-                wasm_commit_max_frames: 40,
+                allow_unknown_query_params: true,
                 replication_log_retention: 4096,
                 web: true,
+                raw_fixed_layout: false,
             }
         );
     }
@@ -438,6 +454,28 @@ commit_max_frames = 40
         let cfg: ForgeConfig = toml::from_str("[storage]\nfsync = \"always\"\n").unwrap();
         let gc = cfg.gen_config().unwrap();
         assert_eq!(gc, GenConfig::DEFAULT);
+    }
+
+    #[test]
+    fn the_retired_wasm_table_names_the_removal_at_its_header() {
+        let src = "[project]\nid = \"x\"\n\n[generate]\ntargets = [\"rust\"]\n\n[wasm]\ncommit_debounce_ms = 500\n";
+        let err = parse_config(src, std::path::Path::new("forgedb.toml"))
+            .expect_err("a [wasm] table must be refused")
+            .to_string();
+        assert!(err.contains("forgedb.toml:7:1:"), "{err}");
+        assert!(err.contains("`[wasm]` table was removed"), "{err}");
+        assert!(err.contains("#593"), "{err}");
+        assert!(!err.contains("unknown field"), "{err}");
+    }
+
+    #[test]
+    fn an_empty_retired_wasm_table_is_still_refused() {
+        let src = "[generate]\ntargets = [\"rust\"]\n[wasm]\n";
+        let err = parse_config(src, std::path::Path::new("forgedb.toml"))
+            .expect_err("an empty [wasm] table must be refused")
+            .to_string();
+        assert!(err.contains("forgedb.toml:3:1:"), "{err}");
+        assert!(err.contains("`[wasm]` table was removed"), "{err}");
     }
 
     #[test]

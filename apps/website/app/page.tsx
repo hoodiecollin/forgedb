@@ -8,7 +8,7 @@ import {
   GitBranch,
   Radio,
   Building2,
-  Globe,
+  ListFilter,
   History,
   Code2,
   Boxes,
@@ -30,7 +30,7 @@ const ICONS: Record<IconKey, LucideIcon> = {
   GitBranch,
   Radio,
   Building2,
-  Globe,
+  ListFilter,
   History,
   Code2,
 };

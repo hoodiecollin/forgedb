@@ -12,6 +12,169 @@ Version policy is [`SEMVER.md`](SEMVER.md); pre-1.0, a **minor** bump is where b
 
 ---
 
+## 0.6.0
+
+Four breaks. The fourth applies to every data directory.
+
+1. **The browser target was removed** (#593). Every retired spelling fails with an error that
+   names the removal.
+2. **A configured JWT issuer or audience is now required in the token** (#614). A token that
+   used to pass can now get a 401.
+3. **The generated REST server refuses query parameters it does not recognise** (#508). A
+   request that used to get a 200 can now get a 400.
+4. **Every data directory must be migrated with `forgedb migrate engine`** (#267). The engine
+   format generation is now 3, and a 0.6.0 app refuses to open a directory written by 0.5.x or
+   earlier until it is migrated.
+
+### 1. The browser target was removed
+
+ForgeDB no longer generates, builds or serves anything for the browser. Removed:
+
+- the WASM read-replica: `forgedb generate browser --replica`, the `browser-replica` value of
+  `[generate].targets` and its older spelling `wasm`, the `wasm/` package in the build cache, and
+  `forgedb build --print-artifact wasm`;
+- the `--replica` mode flag on `forgedb generate`;
+- the `[wasm]` table in `forgedb.toml`;
+- the generated `/replicate` WebSocket endpoint, whose only consumer was the replica;
+- the `forgedb-storage-web` crate, and the `wasm32` branches in `forgedb-storage`,
+  `forgedb-types` and `forgedb-wal`.
+
+The replica was built before the placement, delivery and fingerprint model every other target
+now follows (#332, #337, #338), and the documentation still offered it to app builders as a
+current feature. It is removed rather than deprecated. Browser support may return later, from a
+new design rather than this one; #563 records that.
+
+`browser-replica` and `wasm` in `[generate].targets`, `--replica` and a `[wasm]` table each fail
+with an error that names the removal, not the generic unknown-value error. The next `forgedb
+generate` also deletes a leftover `wasm/` package from the build cache.
+
+**What stays.** These have native users and are unchanged:
+
+- The `forgedb-storage` facade. Generated code and released scaffolds import `forgedb_storage`
+  by name; it now re-exports `forgedb-storage-native` only. No import changes.
+- The durable replication broker (`forgedb-changefeed::durable`), `[runtime].replication`, and
+  the generated `apply_frame` / `recover_to`. Point-in-time recovery works as before
+  ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)); the broker's log is now read only by recovery,
+  not served over the network.
+- The `/subscribe` and `/live-query` WebSocket routes.
+
+**Remedy:**
+
+1. Delete `browser-replica` (or `wasm`) from `[generate].targets`, delete the `[wasm]` table, and
+   remove `generate browser --replica` and `--print-artifact wasm` from scripts and CI.
+2. Replace the replica in your client. Read through the generated REST API, for example with the
+   TypeScript SDK (`forgedb generate node --sdk`), and take live updates from
+   `/live-query/<model>` or `/subscribe/<model>`. Those streams are in-process and best-effort,
+   not resumable: after a reconnect a live query starts again from a fresh `Init`. ForgeDB has
+   nothing for offline reads in the browser; if your app needs them, it has to cache the data
+   itself.
+3. If you set `[runtime].replication = true` only so the replica could follow `/replicate`, set
+   it back to `false`: the broker costs a second fsync barrier on every write. Keep it `true` if
+   you use point-in-time recovery.
+4. If you depend on `forgedb-storage-web` directly, it stays at 0.2.0 and gets no further
+   release.
+5. If you need the replica as it was, stay on 0.5.x.
+
+### 2. A configured `iss` or `aud` must be present in the token
+
+With `[auth].issuer` (`FORGEDB_JWT_ISSUER`) set, the JWT guard used to reject a token whose
+`iss` was wrong but accept one that had no `iss` at all. The same held for `[auth].audience`
+(`FORGEDB_JWT_AUDIENCE`) and `aud`. A token without the configured claim is now rejected with
+401, the same as a wrong one. With neither key set, nothing changes.
+
+This is in `forgedb-auth` 0.3.0, and generated servers now depend on `forgedb-auth = "0.3"`.
+`AuthConfig` gained two fields, so Rust code that builds an `AuthConfig` with a struct literal
+must set them (or use `..Default::default()`).
+
+**Remedy:** if your identity provider issues tokens without `iss` or `aud`, either have it add
+the claim or turn the requirement off for that claim:
+
+| `forgedb.toml` | Runtime env |
+|---|---|
+| `[auth] allow_missing_issuer = true` | `FORGEDB_JWT_ALLOW_MISSING_ISSUER=true` |
+| `[auth] allow_missing_audience = true` | `FORGEDB_JWT_ALLOW_MISSING_AUDIENCE=true` |
+
+Either switch accepts a token that omits the claim. A token that carries a wrong value is
+still rejected. The env vars accept `true`, `false`, `1` or `0`; any other value stops the
+server at startup.
+
+### 3. Unknown query parameters are a 400
+
+A generated list route (`GET /api/<model>`) used to ignore a query key that named no field, so
+`?titel=x` returned the whole table with 200. The WebSocket routes `/subscribe/<model>` and
+`/live-query/<model>` ignored such keys too, and streamed every event. Each of these now
+answers 400 with an error that names the key and lists the accepted ones:
+
+- **List routes** accept `limit`, `offset`, `sort`, `order`, `as_of`, `projection` (only on a
+  model that declares a `@projection`) and every filterable field. Anything else is refused.
+- **`/subscribe` and `/live-query`** accept only filterable fields. `limit`, `offset`, `sort`,
+  `order`, `as_of` and `projection` do nothing on a stream, so they are refused there too.
+- **Values of the recognised list keys are checked.** A `?sort=` naming no sortable field, a
+  comma-separated `?sort=`, an `?order=` other than `asc`/`desc`/`ascending`/`descending` (any
+  letter case), an empty `?order=`, and `?projection=` on a model with no projections are each
+  400. A bad `?order=` used to fall back to ascending.
+
+A model with a field named `limit`, `offset`, `sort` or `order` keeps that key as a filter.
+
+The TypeScript and Rust SDKs type `order` as `asc | desc` and cannot send a bad one. The Go and
+Python SDKs take `order` as a free string, so check what your code passes.
+
+**Remedy:** remove the unknown keys from your clients. If something you do not control adds
+keys to the request, such as a proxy or CDN adding a cache-buster or `utm_*` parameters, set:
+
+```toml
+[server]
+allow_unknown_query_params = true
+```
+
+The list, `/subscribe` and `/live-query` routes then ignore keys they do not recognise. The
+switch covers keys only: a bad `sort`, `order`, `as_of` or `projection` value is still 400. It
+is applied when code is generated, so run `forgedb generate` and rebuild the server after
+changing it.
+
+### 4. Every data directory must be migrated (engine generation 3)
+
+Nullable fields (`T?`, `?Model`), structs and fixed arrays used to be written as the raw
+memory of the Rust value. That layout was whatever rustc chose: an `i64?` took 16 bytes, a
+`None` wrote uninitialised bytes, and a `decimal?` was in `rust_decimal`'s private field
+order. Crash recovery filled missing rows with zeros, which read back as `Some(false)` for a
+`bool?` and as a present struct for a `Point?`. 0.6.0 writes every such value in a stated
+encoding instead ([SCHEMA.md §7](SCHEMA.md#fixed-width-encoding)): a presence byte and a
+little-endian payload, one byte for `bool?` and for a nullable enum. Columns get narrower
+(`i64?` 16 → 9 bytes, a nullable enum 2 → 1) and nothing grows.
+
+The engine format generation is now **3**. A 0.6.0 app opening a directory written by 0.5.x
+(generation 2) or 0.3.x (generation 1) panics at open:
+
+```
+ForgeDB: data dir at <path>/post/manifest.json was written by engine format
+generation 2, but this binary is generation 3 — ForgeDB's on-disk format changed,
+your schema did not.  Run `forgedb migrate engine --src <dir> --dest <new-dir>`
+with the app STOPPED; do NOT open it with mismatched code.
+```
+
+As in 0.4.0, the guard compares one manifest counter, so this applies to **every** data
+directory, including one with no nullable, struct or array field.
+
+**Remedy:** with the app stopped, and with the 0.6.0 CLI:
+
+```bash
+forgedb migrate engine --src ./data --dest ./data-gen3 --schema schema.forge
+```
+
+then point the regenerated app at `./data-gen3`. `--src` is left untouched and is your
+rollback. A generation-1 directory goes to generation 3 in the same single command, with its
+timestamps rescaled from seconds to microseconds on the way. A backup archive records the
+generation it was taken at: restore it, then migrate the restored directory. An incremental
+backup on top of a base taken at another generation is refused; take a fresh full backup
+after migrating.
+
+The hop reads the old layout the way the old binary wrote it, so it assumes it is compiled by a
+Rust toolchain that lays out `Option<T>` and structs the same way as the one that built your
+0.5.x app. The hop does not check this.
+
+---
+
 ## 0.5.0
 
 Nine breaks — four in `forgedb.toml`, four in the CLI surface, and one in the migration-record
@@ -124,7 +287,7 @@ shows up when someone copies a value from a doc into the wrong file.
 | Old config value | Now write | CLI equivalent |
 |---|---|---|
 | `typescript` | `node-sdk` (or `bun-sdk`) | `generate node --sdk` |
-| `wasm` | `browser-replica` | `generate browser --replica` |
+| `wasm` | `browser-replica` (removed in 0.6.0) | `generate browser --replica` (removed in 0.6.0) |
 | `rust`, `api`, `openapi`, `stubs`, `ffi` | unchanged | `generate <name>` |
 | `rust-sdk`, `python-sdk`, `go-sdk` | unchanged | `generate <runtime> --sdk` |
 | *(no spelling existed)* | `node-runtime`, `bun-runtime`, `python-runtime`, `go-runtime` | `generate <runtime> --runtime` |
@@ -226,7 +389,7 @@ whole point — a flag that reads as applied and is not is the failure mode this
 |---|---|---|
 | `forgedb migrate up` | `migrate build` then `migrate run` | A wrapper over those two, not a capability. Its per-tenant sweep and version auto-detection are tracked as **#373**. |
 | `forgedb migrate up --tenant-root` | a loop over `migrate run` (see [MIGRATIONS.md](MIGRATIONS.md)) | Same removal; **#373** restores the sweep. |
-| `forgedb build --target <native\|wasm\|both>` | declare `browser-replica` in `[generate].targets` | It ran `cargo build --target wasm32-unknown-unknown` **in your current directory** — i.e. it tried to build your axum server for the browser — and ran `rustup target add` behind your back. ForgeDB no longer mutates your toolchain; the driver issues the target split itself, and a missing target is already a clear rustc error telling you to add it. |
+| `forgedb build --target <native\|wasm\|both>` | declare `browser-replica` in `[generate].targets` (itself removed in 0.6.0) | It ran `cargo build --target wasm32-unknown-unknown` **in your current directory** — i.e. it tried to build your axum server for the browser — and ran `rustup target add` behind your back. ForgeDB no longer mutates your toolchain; the driver issues the target split itself, and a missing target is already a clear rustc error telling you to add it. |
 | `forgedb init --rust` | *(nothing — it is the only mode)* | `init` scaffolds no Rust crate at all now, so the flag had nothing left to select. |
 | `forgedb init --api-only` | *(nothing — it is the only mode)* | Same: with no Rust scaffold, every project is what `--api-only` used to mean. |
 | `forgedb migrate build -o/--output <dir>` | *(nothing — the cache decides)* | It named a directory for a crate ForgeDB now places itself, in the workspace it owns. |

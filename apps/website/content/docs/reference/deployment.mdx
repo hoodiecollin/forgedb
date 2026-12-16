@@ -25,15 +25,19 @@ directory, and serves the REST + WebSocket API plus the operational routes.
 ### JWT tenant guard
 
 Verify-only — ForgeDB verifies tokens your IdP issues, it never issues them. The guard is
-enabled when `FORGEDB_JWT_PUBKEY` (or `FORGEDB_JWKS_URL`) is set:
+enabled when `FORGEDB_JWT_PUBKEY` or `FORGEDB_JWKS_URL` is set. If both are set, the static
+PEM key is used and the URL is ignored.
 
 | Var | Default | Purpose |
 |---|---|---|
 | `FORGEDB_JWT_PUBKEY` | *(unset)* | Path to the IdP's PEM public (verification) key. |
-| `FORGEDB_JWKS_URL` | *(unset)* | JWKS endpoint to fetch verification keys. |
-| `FORGEDB_JWT_ALG` | `RS256` | Signature algorithm (asymmetric only). |
-| `FORGEDB_JWT_ISSUER` | *(unset)* | Expected `iss`. |
-| `FORGEDB_JWT_AUDIENCE` | *(unset)* | Expected `aud`. |
+| `FORGEDB_JWKS_URL` | *(unset)* | JWKS endpoint. The server fetches it at startup and refuses to start if the fetch fails. |
+| `FORGEDB_JWKS_REFRESH_SECS` | `300` | Seconds between JWKS re-fetches, so a rotated signing key is picked up. A failed refresh keeps the current keys. `0` fetches once at startup and never again. |
+| `FORGEDB_JWT_ALGS` | `RS256` | Comma-separated list of allowed signature algorithms, e.g. `RS256,ES256` (asymmetric only). With a static PEM key, the key is read as the first algorithm in the list. The singular `FORGEDB_JWT_ALG` is still read when `FORGEDB_JWT_ALGS` is unset. |
+| `FORGEDB_JWT_ISSUER` | *(unset)* | Expected `iss`. A token without `iss` is rejected. |
+| `FORGEDB_JWT_AUDIENCE` | *(unset)* | Expected `aud`. A token without `aud` is rejected. |
+| `FORGEDB_JWT_ALLOW_MISSING_ISSUER` | `false` | `true` accepts a token with no `iss` when `FORGEDB_JWT_ISSUER` is set. |
+| `FORGEDB_JWT_ALLOW_MISSING_AUDIENCE` | `false` | `true` accepts a token with no `aud` when `FORGEDB_JWT_AUDIENCE` is set. |
 | `FORGEDB_TENANT_CLAIM` | `tenant` | Claim carrying the tenant id. |
 | `FORGEDB_JWT_LEEWAY` | `60` | Clock-skew leeway (seconds). |
 
@@ -107,7 +111,7 @@ FORGEDB_TENANT=acme FORGEDB_DATA=./data ./myblog  # serve tenant acme
 ## Reverse proxy / TLS
 
 Terminate TLS and route hosts/subdomains with nginx or Caddy in front of the bound port.
-Forward the `Upgrade`/`Connection` headers so the change-feed / live-query / replication
+Forward the `Upgrade`/`Connection` headers so the change-feed and live-query
 WebSocket routes work, and forward `Authorization` for the JWT guard:
 
 ```nginx

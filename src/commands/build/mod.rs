@@ -159,18 +159,17 @@ pub fn run(options: BuildOptions) -> Result<()> {
 
 fn reject_retired_target_flag(target: Option<&str>) -> Result<()> {
     let Some(target) = target else { return Ok(()) };
+    let browser = if target.contains("wasm") {
+        format!("\n\n{}", crate::targets::BROWSER_REMOVAL)
+    } else {
+        String::new()
+    };
     Err(CliError::Build(format!(
         "`--target {target}` was removed.\n\n\
          What ForgeDB builds is decided by `[generate].targets` in `forgedb.toml`, not by a \
-         flag: a cargo `--target` is invocation-wide, so it could never mean \"also build the \
-         browser replica\" — it meant \"build EVERYTHING for this triple\", which the replica's \
-         siblings cannot be.\n\n\
-         To build the browser read-replica, declare it:\n\n\
-         \x20   [generate]\n\
-         \x20   targets = [\"rust\", \"browser-replica\"]\n\n\
-         `forgedb build` then compiles it for `{}` in its own cargo invocation, automatically. \
-         Run `forgedb build --plan` to see exactly what it will run.",
-        driver::WASM_TRIPLE
+         flag: a cargo `--target` is invocation-wide, so it meant \"build EVERYTHING for this \
+         triple\", which the generated packages cannot all be. Run `forgedb build --plan` to \
+         see exactly what `forgedb build` will run.{browser}"
     )))
 }
 
@@ -336,14 +335,25 @@ mod tests {
     #[test]
     fn the_retired_target_flag_names_its_replacement() {
         assert!(reject_retired_target_flag(None).is_ok());
-        let err = reject_retired_target_flag(Some("wasm"))
+        let err = reject_retired_target_flag(Some("x86_64-unknown-linux-gnu"))
             .unwrap_err()
             .to_string();
         assert!(err.contains("was removed"), "{err}");
         assert!(
-            err.contains("[generate]") && err.contains("browser-replica"),
+            err.contains("[generate]"),
             "the error must name the config key that replaced the flag: {err}"
         );
+        assert!(!err.contains("#593"), "a native triple is not the browser target: {err}");
+    }
+
+    #[test]
+    fn a_wasm_target_flag_names_the_browser_removal() {
+        let err = reject_retired_target_flag(Some("wasm32-unknown-unknown"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("was removed"), "{err}");
+        assert!(err.contains("#593"), "{err}");
+        assert!(!err.contains("browser-replica"), "it must not suggest a removed target: {err}");
     }
 
     #[test]

@@ -9,7 +9,21 @@ const WAL_CHECKPOINT_INTERVAL: u64 = 1000;
 const COMPACTION_DEAD_THRESHOLD: u64 = 1000;
 const COMPACTION_DEAD_CEILING_FACTOR: u64 = 4;
 const EXPECTED_SCHEMA_VERSION: u32 = 1;
-const EXPECTED_ENGINE_VERSION: u32 = 2;
+const EXPECTED_ENGINE_VERSION: u32 = 3;
+fn __forgedb_take<const N: usize>(__b: &[u8], __at: usize) -> [u8; N] {
+    let mut __a = [0u8; N];
+    __a.copy_from_slice(&__b[__at..__at + N]);
+    __a
+}
+#[cold]
+#[inline(never)]
+fn __forgedb_corrupt(__model: &str, __field: &str, __row: usize, __byte: u8) -> ! {
+    panic!(
+        "ForgeDB: {}.{} at row {} holds the byte {:#04x}, which is not a valid \
+                 presence, bool or enum byte; the column file is corrupt",
+        __model, __field, __row, __byte
+    )
+}
 fn __forgedb_default_ts() -> Timestamp {
     Timestamp::from_micros(0)
 }
@@ -141,6 +155,7 @@ pub struct User {
     #[schema(value_type = String)]
     #[serde(default = "__forgedb_default_ts")]
     pub created_at: Timestamp,
+    #[serde(default)]
     pub posts: (),
 }
 #[derive(Debug, Clone)]
@@ -1147,13 +1162,18 @@ impl UserStorage {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<User> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -1653,13 +1673,18 @@ impl UserStorageReader {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<User> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -1781,6 +1806,7 @@ pub struct Post {
     #[schema(value_type = String)]
     #[serde(default = "__forgedb_default_ts")]
     pub created_at: Timestamp,
+    #[serde(default)]
     pub tags: (),
 }
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -3090,13 +3116,18 @@ impl PostStorage {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Post> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -3324,6 +3355,7 @@ impl PostStorage {
             }
             rows.push(versions[pos - 1]);
         }
+        rows.sort_unstable();
         rows
     }
     pub fn read_agg_at(&self, row_index: usize) -> Option<PostAgg> {
@@ -3870,13 +3902,18 @@ impl PostStorageReader {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Post> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -3982,6 +4019,7 @@ pub struct Tag {
     #[serde(default)]
     pub id: Uuid,
     pub name: String,
+    #[serde(default)]
     pub posts: (),
 }
 #[derive(Debug, Clone)]
@@ -4854,13 +4892,18 @@ impl TagStorage {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Tag> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -5267,13 +5310,18 @@ impl TagStorageReader {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Tag> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -7314,13 +7362,18 @@ impl MetricStorage {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Metric> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -7585,6 +7638,7 @@ impl MetricStorage {
             }
             rows.push(versions[pos - 1]);
         }
+        rows.sort_unstable();
         rows
     }
     pub fn read_hot_at(&self, row_index: usize) -> Option<MetricHot> {
@@ -8790,13 +8844,18 @@ impl MetricStorageReader {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Metric> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -9719,13 +9778,18 @@ impl DocStorage {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Doc> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -9791,6 +9855,7 @@ impl DocStorage {
             }
             rows.push(versions[pos - 1]);
         }
+        rows.sort_unstable();
         rows
     }
     pub fn read_meta_at(&self, row_index: usize) -> Option<DocMeta> {
@@ -10327,13 +10392,18 @@ impl DocStorageReader {
     }
     pub fn all_at(&self, snap: &forgedb_storage::Snapshot) -> Vec<Doc> {
         let watermark = snap.watermark();
-        let mut records = Vec::new();
+        let mut rows = Vec::new();
         for versions in self.id_versions.values() {
             let pos = versions.partition_point(|&r| r < watermark);
             if pos == 0 {
                 continue;
             }
-            if let Some(record) = self.read_at(versions[pos - 1]) {
+            rows.push(versions[pos - 1]);
+        }
+        rows.sort_unstable();
+        let mut records = Vec::new();
+        for row in rows {
+            if let Some(record) = self.read_at(row) {
                 records.push(record);
             }
         }
@@ -13522,13 +13592,11 @@ impl Database {
         Some(PostWithRelations { post, author })
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub struct CoordinatedDatabase {
     shared: SharedDatabase,
     coordinator: std::sync::Arc<forgedb_coordinator::client::CoordinatorClient>,
     last_refreshed_lsn: std::sync::atomic::AtomicU64,
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl CoordinatedDatabase {
     pub fn transaction_coordinated<T>(
         &self,
@@ -13692,7 +13760,6 @@ impl CoordinatedDatabase {
         Err(TxError::Conflict)
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl Database {
     pub(crate) fn __peer_refresh(&mut self) {
         let __from = self.user.row_count;
@@ -13727,3 +13794,7 @@ impl Database {
         })
     }
 }
+
+pub use forgedb_changefeed;
+pub use forgedb_storage;
+pub use forgedb_types;

@@ -1,6 +1,5 @@
 ---
 source: crates/codegen/tests/codegen_snapshots.rs
-assertion_line: 1645
 expression: result.code
 ---
 {
@@ -23,6 +22,18 @@ expression: result.code
         ],
         "type": "object"
       },
+      "PostCreate": {
+        "description": "Post create body: the model without the fields the server fills in",
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
       "User": {
         "description": "User model",
         "properties": {
@@ -34,6 +45,11 @@ expression: result.code
         "required": [
           "id"
         ],
+        "type": "object"
+      },
+      "UserCreate": {
+        "description": "User create body: the model without the fields the server fills in",
+        "properties": {},
         "type": "object"
       }
     }
@@ -79,7 +95,7 @@ expression: result.code
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Post"
+                "$ref": "#/components/schemas/PostCreate"
               }
             }
           },
@@ -244,7 +260,7 @@ expression: result.code
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/User"
+                "$ref": "#/components/schemas/UserCreate"
               }
             }
           },

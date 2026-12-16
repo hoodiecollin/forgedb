@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-const BUDGET: &[(&str, usize)] = &[("crates/codegen/tests/codegen_snapshots.rs", 3)];
+const BUDGET: &[(&str, usize)] = &[("crates/codegen/tests/codegen_snapshots.rs", 2)];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()

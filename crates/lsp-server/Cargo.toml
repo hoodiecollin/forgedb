@@ -1,6 +1,6 @@
 [package]
 name = "forgedb-lsp-server"
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 license = "MIT OR Apache-2.0"
 description = "Language Server Protocol implementation for ForgeDB schema language"
@@ -12,8 +12,8 @@ categories = ["database", "development-tools"]
 dist = false
 
 [dependencies]
-forgedb-parser = { path = "../parser", version = "0.4.0" }
-forgedb-validation = { path = "../validation", version = "0.3.0" }
+forgedb-parser = { path = "../parser", version = "0.4.1" }
+forgedb-validation = { path = "../validation", version = "0.3.1" }
 tower-lsp = "0.20"
 tokio = { version = "1.35", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }

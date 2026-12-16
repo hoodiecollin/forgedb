@@ -45,7 +45,7 @@ forgedb-codegen       one generator per artifact:
    ├─ ApiGenerator         → api.rs        (axum REST + WS routes)
    ├─ CorePackage          → core/         (database.rs as a library crate — everything links it)
    ├─ ServerPackage        → server/       (api.rs + a generated main.rs)
-   ├─ Napi/Pyo3/Ffi/Wasm   → the four wrapper packages over core/
+   ├─ Napi/Pyo3/Ffi        → the three wrapper packages over core/
    ├─ GoGenerator          → go/           (cgo source over the ffi staticlib)
    ├─ TypeScriptGenerator  → types.ts      (typed SDK client)
    ├─ StubGenerator        → placeholder stubs README  (no UI/component codegen today)
@@ -173,7 +173,7 @@ once per *app*.
   Cargo.lock            # one resolution shared by every app
   target/               # one target dir shared by every app
   apps/<member-hash>/   # one CONTAINER per app — a marker file, and no manifest
-    core/ server/ napi/ pyo3/ ffi/ wasm/        # the members are one level deeper
+    core/ server/ napi/ pyo3/ ffi/              # the members are one level deeper
     transform-<a>-<b>/ engine-<a>-<b>/
 ```
 
@@ -226,7 +226,7 @@ workspace above:
 |---|---|---|---|
 | `core/` | rlib | any Rust target is declared | the one `database.rs`, verbatim as `src/lib.rs` |
 | `server/` | bin | the API target is declared | `api.rs` + a generated `main.rs` |
-| `napi/` `pyo3/` `ffi/` `wasm/` | cdylib (`ffi` also staticlib) | that runtime is declared | the wrapper only |
+| `napi/` `pyo3/` `ffi/` | cdylib (`ffi` also staticlib) | that runtime is declared | the wrapper only |
 | `transform-<a>-<b>/` `engine-<a>-<b>/` | bin | `migrate build` / `migrate engine` | version-stamped databases |
 
 **Layering is a correctness property, not a build-time optimization.** Before it, five code
@@ -284,8 +284,7 @@ directory. Two ordering rules follow, and cargo's failure modes are what force t
   delete `napi/`.
 
 `default-members` is derived by **filtering the already-computed `members` vector in the same
-function**, excluding `wasm`/`transform-*`/`engine-*` so a bare `cargo build` at the cache root
-does not fail on the replica's `wasm32`-only imports. Two derivations is how a skew happens, and
+function**, excluding the `transform-*`/`engine-*` migration binaries. Two derivations is how a skew happens, and
 a `default-members` that is not a subset of `members` is project-wide fatal.
 
 **The driver is the only thing that runs cargo** (`src/commands/build/driver.rs`), split into a
@@ -294,15 +293,14 @@ invocations and compiles nothing, which is both the C7 answer ("show me what you
 in a directory I cannot see") and the seam that makes the driver testable without mocking cargo —
 mocking it would encode the same misunderstanding of cargo the change exists to fix.
 
-- **One invocation per target triple**, not per package: `--target` is invocation-wide, so a
-  package set containing the replica cannot be expressed in one call. The split is on the target
-  axis, which is forced; splitting per package would forfeit the shared graph.
+- **One invocation for the package set**, not one per package: every package builds for the
+  host, so they share one dependency graph; splitting per package would forfeit it.
 - **`[profile.*]` is never emitted into a member manifest**, because cargo silently ignores it
   there (`warning: profiles for the non root package will be ignored`) — three shipped scaffolds
   carried one that read as applied and was not. The profile floor lives on the invocation instead:
   every call carries `--config 'profile.release.panic="unwind"'`, which **beats** a machine-wide
-  `$CARGO_HOME/config.toml` that would otherwise turn every FFI panic into a process abort, and
-  the wasm32 call alone carries the whole-graph `opt-level="s"`. The flag form is chosen over the
+  `$CARGO_HOME/config.toml` that would otherwise turn every FFI panic into a process abort. The
+  flag form is chosen over the
   environment variable because it is visible in what `--plan` prints.
 - **Artifact paths are read out of cargo's JSON message stream and existence-checked**, never
   composed by joining `target/release/…` — `CARGO_TARGET_DIR` and `[build] target-dir` move it
@@ -346,7 +344,7 @@ generated text that describes it, and every delivered path is printed (C7).
 | `pyo3` | cdylib | `<output>/pyo3/` | `_forgedb_native.abi3.so` |
 | `ffi` | **staticlib** | `<output>/ffi/` | `libforgedb.a` |
 | `ffi` (again) | staticlib | `<output>/go/` | `libforgedb.a` |
-| `core` `server` `wasm` `transform-*` `engine-*` | — | none | — |
+| `core` `server` `transform-*` `engine-*` | — | none | — |
 
 - **The match over `PackageKind` is total, with no wildcard arm**, so adding a kind is a
   compile error rather than a silent non-delivery. The undelivered kinds are listed
@@ -422,7 +420,7 @@ The workspace splits cleanly into three tiers.
 
 ### Substrate (generated code links these; published, a stability surface)
 
-`forgedb-types`, `forgedb-storage` (facade) + `forgedb-storage-native` + `forgedb-storage-web`,
+`forgedb-types`, `forgedb-storage` (facade) + `forgedb-storage-native`,
 `forgedb-wal`, `forgedb-changefeed`, `forgedb-auth`, `forgedb-query-params`,
 `forgedb-compaction`, `forgedb-txn`, `forgedb-coordinator`. Cataloged in
 [PUBLIC_CRATES.md](./PUBLIC_CRATES.md).
@@ -457,7 +455,7 @@ to the layout or the write path. Each model and each many-to-many junction is a 
                              # format_version, engine_version, compaction_epoch
     tombstones.bin           # 1 byte per row (liveness / delete marker)
     fixed/
-      uuid_0.bin             # fixed-width columns (uuid=16B, u64/i64/f64=8B, bool=1B, …)
+      uuid_0.bin             # fixed-width columns (uuid=16B, u64/i64/f64=8B, bool=1B, i64?=9B, …)
       u64_1.bin
     string_data_0.bin        # variable-length column payloads
     string_offsets_0.bin     # + offsets, one pair per variable column
@@ -515,19 +513,30 @@ Key properties that the rest of the system is built on:
 
   A manifest with no `engine_version` baselines to generation 1, so the counter is additive rather
   than a second format break. Generation 2 is #254: timestamp columns hold **microseconds**, where
-  generation 1 held seconds.
+  generation 1 held seconds. Generation 3 is #267: every composite fixed value — a nullable field,
+  a struct, a fixed array, and a nullable member inside one — has a stated little-endian encoding
+  ([SCHEMA.md §7](./SCHEMA.md#fixed-width-encoding)), where generations 1 and 2 wrote the raw
+  memory of the Rust value. That memory had a `None` payload of uninitialised bytes, a tag width
+  rustc chose per type, and a `decimal?` in `rust_decimal`'s private field order.
 
-  **The engine hop is a generated bin, not a schema-blind column pass.** Only a *bare*
-  `timestamp` field becomes `ColumnType::Timestamp`; every shape that merely *contains* one —
-  `timestamp?`, `[timestamp; N]`, a struct field — is written as an opaque `FixedBytes` transmute
-  of the Rust value, which `repr(Rust)` gives no decodable layout for. 81 of the 247 timestamp
-  fields in the example corpus are nullable, so a schema-blind pass would leave a third of them in
-  the old unit while the regenerated code read the new one. Which leaves are timestamps, and where
-  they sit inside an `Option` / array / struct, is *schema* knowledge — so it belongs in generated
-  code. `forgedb migrate engine` emits a crate embedding **two** generated modules of the same
-  schema, differing only in the baked `EXPECTED_ENGINE_VERSION`; the reader half opens the stale
-  dir legally, the writer half stamps the new generation, and the existing open-guard interlock
-  does the enforcement for free.
+  **The fixed-width codec is one recursive function in codegen** (`crates/codegen/src/fixed_codec.rs`).
+  It gives every composite slot its width as a literal and emits the encode and decode code;
+  each generated struct gets a width constant and its own encode/decode helpers. The decoder checks
+  every presence, `bool` and enum byte and panics naming model, field and row on a value the
+  encoding does not allow. It writes and reads through `FixedColumn::append_bytes` /
+  `read_bytes` only, so the substrate carries the bytes without knowing their layout.
+
+  **The engine hop is a generated bin, not a schema-blind column pass.** Which leaves are
+  timestamps, and where they sit inside an `Option` / array / struct, is *schema* knowledge, and so
+  is the layout of a composite slot — so the hop belongs in generated code. `forgedb migrate
+  engine` emits a crate embedding **two** generated modules of the same schema: `e<from>` with the
+  source generation's `EXPECTED_ENGINE_VERSION` and layout (raw memory for generations 1 and 2,
+  selected by `GenConfig::raw_fixed_layout`), and `e<to>` with the current ones. The reader half
+  opens the stale dir legally, the writer half stamps the new generation, and the existing
+  open-guard interlock does the enforcement. Any older generation reaches the current one in one
+  copy; the seconds → microseconds rescale applies when the source is generation 1. The raw-layout
+  reader assumes the hop is compiled by a rustc that lays out `Option<T>` the same way as the one
+  that wrote the data.
 
 The on-disk layout is part of the substrate ABI: a change a prior binary cannot read bumps the
 owning crate's major and requires a migration path (see [SEMVER.md §2](./SEMVER.md) and the
@@ -547,7 +556,7 @@ axum router (generated in api.rs)
    ├─ __ops_routes()   /health /ready /metrics /snapshot   (unauthenticated)
    └─ tenant guard ──► __data_routes()
         │                 REST CRUD + list (?filter/sort/paginate)
-        │                 WS /subscribe /live-query /replicate
+        │                 WS /subscribe /live-query
         ▼
    forgedb-auth (verify JWT + tenant cross-check, when configured)
         │
@@ -622,7 +631,16 @@ Deriving the predicate from that same iteration is what makes it impossible for 
 about which names are filterable — and it is why the predicate is *positive* ("does any key name a
 filterable field of this model?") rather than a maintained list of reserved query keys. A model may
 legally declare a field named `limit`; for that model `?limit=3` genuinely is a filter, and an
-exclusion list would silently return unfiltered rows.
+exclusion list would silently return unfiltered rows. A key that names neither a filterable field
+nor a list parameter (`limit`, `offset`, `sort`, `order`, `as_of`, `projection`) never reaches the
+predicate: `__<model>_list_param_refusal`, generated from the same field set, answers it with a
+`400` first, so "no filterable key" means "no filter was asked for" and never "the filter was
+misspelled" (#508). The same function refuses a `?sort=` that names no sortable field and an
+`?order=` that `SortOrder::from_str` does not parse, unless the model declares a field by that
+name. `/subscribe` and `/live-query` run the same matcher, so `__<model>_stream_param_refusal`
+does the same job before the WebSocket upgrade, accepting only filterable fields because a
+stream applies no list parameter. `[server].allow_unknown_query_params = true` leaves both
+unknown-key checks out of the generated code; the `sort` and `order` checks stay.
 
 **And once that question has an answer, the unfiltered request stops scanning the table at all.**
 `keep` and `sort` are opaque closures, so `__with_page` cannot tell that they are trivial: it has
@@ -708,8 +726,8 @@ format break:
   `forgedb-coordinator` holds the `DirLock` and serializes the commit turn).
 - **Change feed** (in-process, field-blind broadcast) → **live queries** (stateful,
   removal-aware result sets) → **durable replication broker** (`forgedb-changefeed::durable`,
-  resumable by global offset) → **browser read-replica** (the same generated `database.rs`
-  compiled to wasm32 against `forgedb-storage-web`, catching up from `/replicate`).
+  resumable by global offset), whose log point-in-time recovery replays through the generated
+  `apply_frame` / `recover_to`.
 
 The ceiling is one physical append point per column — *concurrent prepare, serialized commit*.
 Multi-machine replication/consensus is a separate future product, not these tiers.
@@ -800,8 +818,11 @@ a guard test, not only by a doc comment.
   in-process compaction reclaims them (`forgedb-compaction`).
 - **Watermark snapshots over MVCC version chains.** No per-row version metadata; the cost is
   that a compaction renumbers rows within an epoch, so pinned watermarks are epoch-scoped.
-- **Storage facade over a target branch in codegen.** The generated `database.rs` compiles to
-  both native and wasm32 with zero codegen branches; the facade absorbs the difference.
+- **A storage facade over naming the engine crate.** The generated `database.rs` imports only
+  `forgedb_storage`, which re-exports `forgedb-storage-native`, so the engine crate can change
+  without a change to generated code or to released scaffolds. The cost is one extra crate with
+  no code of its own. ForgeDB builds for host targets only; the `wasm32` backend was removed
+  (#593).
 - **Per-process auto-increment counters made conflict-visible, over a shared allocator.** A
   coordinator-side sequence would put a schema-shaped concern inside schema-agnostic substrate;
   instead each process allocates locally and the *collision* is detected through the opaque

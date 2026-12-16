@@ -138,7 +138,7 @@ output = "generated"
 # "everything", which is the opposite of what an absent list normally reads as.
 # `all` means every target; name them individually to narrow it. The spellings
 # are the same ones the CLI takes: node-sdk, node-runtime, python-runtime,
-# go-runtime, browser-replica, rust, api, openapi, stubs, ffi, *-sdk.
+# go-runtime, rust, api, openapi, stubs, ffi, *-sdk.
 targets = ["all"]
 
 # Generate-time RUNTIME BEHAVIOR (epic #126). These schema-blind knobs are baked
@@ -147,9 +147,9 @@ targets = ["all"]
 # Every value below is the DEFAULT; the commented lines document what you can
 # change. Changing one requires regenerating.
 [runtime]
-# Attach the durable replication broker so `/replicate` and browser read-replica
-# followers work (#130). OFF by default: an unused broker fsyncs a SECOND time per
-# write (pure waste when nothing is subscribed). Turn on only if you consume it.
+# Attach the durable replication broker (#130), the log that point-in-time
+# recovery (`recover_to`) replays. OFF by default: the broker fsyncs a SECOND time
+# per write. Turn it on only if you use it.
 replication = false
 # In-process change-feed / durable-broker buffer capacity (#135).
 # changefeed_capacity = 1024
@@ -157,8 +157,7 @@ replication = false
 # max_cascade_depth = 64
 # Durable replication-log retention (#137): when replication is on, maintain()
 # prunes _replication.log to the last N broker offsets. 0 = keep the full log
-# (default). A follower resuming from an offset older than the retained window
-# must re-seed from a fresh backup.
+# (default).
 # replication_log_retention = 0
 
 # Generate-time STORAGE / DURABILITY knobs (epic #126). Also baked at generate
@@ -196,15 +195,6 @@ replication = false
 # route entirely (/health, /ready, /snapshot are unaffected).
 # metrics = true
 
-# Generate-time WASM read-replica knobs (epic #126). Substituted into the static,
-# schema-agnostic Worker bootstrap at generate time.
-[wasm]
-# Browser read-replica auto-commit debounce, ms (#148) — trades persist-write
-# frequency vs the tab-close loss window.
-# commit_debounce_ms = 250
-# Commit immediately once this many replication frames are buffered (#148).
-# commit_max_frames = 100
-
 # Note: the generated server's host/port, log level/format, and graceful-shutdown
 # drain timeout are DEPLOY-environment config, read from the environment at
 # process start (FORGEDB_HOST / FORGEDB_PORT / RUST_LOG / FORGEDB_LOG_FORMAT /
@@ -226,6 +216,8 @@ root = "./data"
 enabled = false
 # issuer = "https://your-idp.example/"
 # audience = "your-api"
+# allow_missing_issuer = false     # accept tokens with no `iss` when issuer is set
+# allow_missing_audience = false   # accept tokens with no `aud` when audience is set
 # tenant_claim = "tenant"          # claim carrying the tenant id (default)
 # jwks_url = "https://your-idp.example/.well-known/jwks.json"
 # jwks_refresh_secs = 300          # JWKS re-fetch interval for key rotation (#81)

@@ -7,8 +7,7 @@ structure: "C"
 ForgeDB is a compile-time code generator, not a runtime ORM or query engine. One
 declarative `.forge` schema is transpiled into a tailored Rust database crate plus a typed
 TypeScript SDK, an axum REST API, and an offline OpenAPI 3.1 document. Opt-in targets emit
-REST clients for Rust (`reqwest`), Python (stdlib `urllib`), and Go (`net/http`), plus a
-WASM browser read-replica. The generated crate links a fixed set of `forgedb-*` substrate
+REST clients for Rust (`reqwest`), Python (stdlib `urllib`), and Go (`net/http`). The generated crate links a fixed set of `forgedb-*` substrate
 crates and nothing that reflects over your schema while the app runs.
 
 ```forge
@@ -60,7 +59,6 @@ forgedb-codegen       one generator per artifact:
    ├─ RustSdkGenerator     → rust-sdk/     ┐
    ├─ PythonSdkGenerator   → python-sdk/   ├ opt-in REST clients
    ├─ GoSdkGenerator       → go-sdk/       ┘
-   ├─ WasmGenerator        → replica/           (opt-in browser read-replica)
    └─ TransformGenerator   → transform-<F>-<T>/     (opt-in offline data migration)
 ```
 
@@ -101,7 +99,7 @@ The libraries ForgeDB does publish fall on the schema-agnostic side of that line
 is the crates the generated code links — storage, types, the WAL, the change feed, auth,
 query-string parsing — with real APIs that read no schema. *Transport glue* is the layers
 that carry the already-generated surface to another language or channel: the Python, Rust, and
-Go clients, the browser host, the subscription socket. Rejected outright is a generic ORM or
+Go clients and the subscription socket. Rejected outright is a generic ORM or
 dynamic query builder that interprets an arbitrary schema at runtime. A generated,
 schema-tailored query and filter builder is fine — it is just generated code.
 

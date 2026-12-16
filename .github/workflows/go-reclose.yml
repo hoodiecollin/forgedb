@@ -93,24 +93,6 @@ jobs:
           grep -q -- '-L\${SRCDIR} -lforgedb' generated/go/forgedb.go
           ! grep -q 'ffi/target/release' generated/go/forgedb.go
 
-          # 4a. wasm32 std, installed where CARGO will run (#402).
-          #
-          # `forgedb build` compiles the cache WORKSPACE, and #335 emits six packages per
-          # app — core, server, ffi, napi, pyo3 and **wasm**. The workspace root lists all
-          # of them as members, so building it reaches the wasm member even though this
-          # reclose only cares about the Go/FFI path. Without the target that surfaces as
-          # `error[E0463]: can't find crate for \`core\``, which reads as a broken
-          # generator rather than a missing rustup component.
-          #
-          # `cd` into the cache first, and that is not tidiness. substrate-reclose learned
-          # it the hard way: `rustup target add` inside the CHECKOUT installs wasm32 std for
-          # the `rust-toolchain.toml` pin only, the scaffold build runs under the runner's
-          # default toolchain, and the build then fails with the same "can't find crate for
-          # core" WHILE THE ADD STEP REPORTS SUCCESS. The toolchain split is deliberate — an
-          # installed user has their own toolchain, not our pin — so rustup has to be run
-          # from where cargo will be.
-          (cd "$FORGEDB_HOME" && rustup target add wasm32-unknown-unknown)
-
           # 4. `forgedb build` compiles the cache workspace and DELIVERS the ffi
           #    staticlib to generated/go/libforgedb.a. Every substrate dep
           #    resolves from crates.io, because the cache is outside the checkout.

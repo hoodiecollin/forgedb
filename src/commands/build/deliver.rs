@@ -40,7 +40,7 @@ pub fn destinations_for(kind: &PackageKind) -> Vec<Destination> {
                 file: GO_STATICLIB.to_string(),
             },
         ],
-        PackageKind::Core | PackageKind::Server | PackageKind::Wasm => Vec::new(),
+        PackageKind::Core | PackageKind::Server => Vec::new(),
         PackageKind::Transform { .. } | PackageKind::Engine { .. } => Vec::new(),
     }
 }
@@ -54,7 +54,6 @@ fn all_destinations() -> Vec<Destination> {
         PackageKind::Napi,
         PackageKind::Pyo3,
         PackageKind::Ffi,
-        PackageKind::Wasm,
     ]
     .iter()
     .flat_map(destinations_for)

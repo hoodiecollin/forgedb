@@ -7,7 +7,7 @@ export type IconKey =
   | "GitBranch"
   | "Radio"
   | "Building2"
-  | "Globe"
+  | "ListFilter"
   | "History"
   | "Code2";
 
@@ -140,7 +140,7 @@ export const landing = {
     note: dd`
       Prefer to embed the database instead of calling it over HTTP? The same
       schema also generates <Hl>in-process native bindings</Hl> — PyO3 for Python,
-      NAPI-RS for Node and Bun, and a WASM read-replica for the browser.
+      NAPI-RS for Node and Bun, and cgo for Go.
       [See the generate command →](/docs/cli/generate/)
     `,
     tabs: [
@@ -325,13 +325,12 @@ export const landing = {
         `,
       },
       {
-        icon: "Globe",
-        href: "/docs/features/browser-replica/",
-        title: dd`Browser read-replica`,
+        icon: "ListFilter",
+        href: "/docs/features/projections/",
+        title: dd`Column projections`,
         body: dd`
-          Compile the same generated database to WASM and follow a durable
-          replication stream — query a local replica in the browser over
-          IndexedDB or OPFS.
+          Declare a projection and get a narrow typed struct whose reads load
+          only the columns it names, exposed over REST as \`?projection=<name>\`.
         `,
       },
       {

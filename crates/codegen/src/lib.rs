@@ -1,6 +1,7 @@
 pub mod config;
 pub mod default_fill;
 pub mod escape;
+mod fixed_codec;
 pub mod core_pkg;
 pub mod server_pkg;
 pub mod go_sdk;
@@ -13,7 +14,6 @@ pub mod openapi;
 pub mod stubs;
 pub mod engine;
 pub mod transform;
-pub mod wasm;
 pub mod ffi;
 pub mod pyo3;
 pub mod napi;
@@ -40,7 +40,6 @@ pub use transform::{
     EscapeBridge, HopPlan, ModelOp, TransformCrate, TransformGenerator, TransformPlan, VersionSchema,
 };
 pub use typescript::TypeScriptGenerator;
-pub use wasm::WasmGenerator;
 
 use thiserror::Error;
 

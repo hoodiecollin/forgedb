@@ -48,13 +48,13 @@ pub struct GenConfig {
 
     pub metrics: bool,
 
-    pub wasm_commit_debounce_ms: u64,
-
-    pub wasm_commit_max_frames: u64,
+    pub allow_unknown_query_params: bool,
 
     pub replication_log_retention: u64,
 
     pub web: bool,
+
+    pub raw_fixed_layout: bool,
 }
 
 impl Default for GenConfig {
@@ -77,9 +77,9 @@ impl GenConfig {
         page_max_limit: 1000,
         web: true,
         metrics: true,
-        wasm_commit_debounce_ms: 250,
-        wasm_commit_max_frames: 100,
+        allow_unknown_query_params: false,
         replication_log_retention: 0,
+        raw_fixed_layout: false,
     };
 
     pub const fn needs_utoipa(&self) -> bool {

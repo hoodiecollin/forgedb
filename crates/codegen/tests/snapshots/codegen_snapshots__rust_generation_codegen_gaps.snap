@@ -13,7 +13,21 @@ const WAL_CHECKPOINT_INTERVAL: u64 = 1000;
 const COMPACTION_DEAD_THRESHOLD: u64 = 1000;
 const COMPACTION_DEAD_CEILING_FACTOR: u64 = 4;
 const EXPECTED_SCHEMA_VERSION: u32 = 1;
-const EXPECTED_ENGINE_VERSION: u32 = 2;
+const EXPECTED_ENGINE_VERSION: u32 = 3;
+fn __forgedb_take<const N: usize>(__b: &[u8], __at: usize) -> [u8; N] {
+    let mut __a = [0u8; N];
+    __a.copy_from_slice(&__b[__at..__at + N]);
+    __a
+}
+#[cold]
+#[inline(never)]
+fn __forgedb_corrupt(__model: &str, __field: &str, __row: usize, __byte: u8) -> ! {
+    panic!(
+        "ForgeDB: {}.{} at row {} holds the byte {:#04x}, which is not a valid \
+                 presence, bool or enum byte; the column file is corrupt",
+        __model, __field, __row, __byte
+    )
+}
 fn __forgedb_default_ts() -> Timestamp {
     Timestamp::from_micros(0)
 }
@@ -141,6 +155,19 @@ pub struct GeoPoint {
     pub latitude: f64,
     pub longitude: f64,
 }
+impl GeoPoint {
+    pub const __FORGEDB_WIDTH: usize = 16;
+    fn __forgedb_encode(&self, __out: &mut [u8]) {
+        __out[0..8].copy_from_slice(&(*&self.latitude).to_bits().to_le_bytes());
+        __out[8..16].copy_from_slice(&(*&self.longitude).to_bits().to_le_bytes());
+    }
+    fn __forgedb_decode(__b: &[u8], __model: &str, __field: &str, __row: usize) -> Self {
+        GeoPoint {
+            latitude: f64::from_bits(u64::from_le_bytes(__forgedb_take::<8>(__b, 0))),
+            longitude: f64::from_bits(u64::from_le_bytes(__forgedb_take::<8>(__b, 8))),
+        }
+    }
+}
 #[repr(C)]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Place {
@@ -208,10 +235,7 @@ impl PlaceStorage {
                     root.join("place/variable/string_offsets_2.bin"),
                 )
                 .expect("Failed to create variable column"),
-            location_col: FixedColumn::new(
-                    root.join("place/fixed/bytes_3.bin"),
-                    std::mem::size_of::<GeoPoint>(),
-                )
+            location_col: FixedColumn::new(root.join("place/fixed/bytes_3.bin"), 16usize)
                 .expect("Failed to create fixed column"),
             __autoseq_id: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             tombstones: forgedb_storage::Tombstones::new(
@@ -281,10 +305,7 @@ impl PlaceStorage {
                     root.join("place/variable/string_offsets_2.bin"),
                 )
                 .expect("Failed to create variable column"),
-            location_col: FixedColumn::new(
-                    root.join("place/fixed/bytes_3.bin"),
-                    std::mem::size_of::<GeoPoint>(),
-                )
+            location_col: FixedColumn::new(root.join("place/fixed/bytes_3.bin"), 16usize)
                 .expect("Failed to create fixed column"),
             __autoseq_id: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             tombstones: forgedb_storage::Tombstones::new(
@@ -324,10 +345,9 @@ impl PlaceStorage {
             value_size : 0usize, kind : forgedb_storage::ColumnKind::Variable,
             relative_path : "variable/string_data_2.bin".to_string(), },
             forgedb_storage::ColumnMetadata { name : "location".to_string(), column_type
-            : forgedb_storage::ColumnType::FixedBytes(std::mem::size_of:: < GeoPoint >
-            ()), column_index : 3usize, value_size : std::mem::size_of:: < GeoPoint > (),
-            kind : forgedb_storage::ColumnKind::Fixed, relative_path :
-            "fixed/bytes_3.bin".to_string(), }
+            : forgedb_storage::ColumnType::FixedBytes(16usize), column_index : 3usize,
+            value_size : 16usize, kind : forgedb_storage::ColumnKind::Fixed,
+            relative_path : "fixed/bytes_3.bin".to_string(), }
         ];
         let __manifest_abs = root.join("place/manifest.json");
         let __compaction_epoch = forgedb_storage::Manifest::load_from(&__manifest_abs)
@@ -432,13 +452,9 @@ impl PlaceStorage {
                 .expect("Failed to append string");
         }
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.location as *const _ as *const u8,
-                    std::mem::size_of_val(&record.location),
-                )
-            };
-            self.location_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 16usize];
+            (&record.location).__forgedb_encode(&mut __fx[0..16]);
+            self.location_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -498,13 +514,9 @@ impl PlaceStorage {
                 .expect("Failed to append string");
         }
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.location as *const _ as *const u8,
-                    std::mem::size_of_val(&record.location),
-                )
-            };
-            self.location_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 16usize];
+            (&record.location).__forgedb_encode(&mut __fx[0..16]);
+            self.location_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(false).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -581,13 +593,9 @@ impl PlaceStorage {
                 .expect("Failed to append string");
         }
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.location as *const _ as *const u8,
-                    std::mem::size_of_val(&record.location),
-                )
-            };
-            self.location_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 16usize];
+            (&record.location).__forgedb_encode(&mut __fx[0..16]);
+            self.location_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(true).expect("Failed to append tombstone");
         std::sync::Arc::make_mut(&mut self.id_to_row).insert(id, row_index);
@@ -684,7 +692,7 @@ impl PlaceStorage {
         }
         while self.location_col.len() < __anchor {
             self.location_col
-                .append_bytes(&vec![0u8; std::mem::size_of:: < GeoPoint > ()])
+                .append_bytes(&[0u8; 16usize])
                 .expect("Failed to backfill column");
         }
         self.id_col
@@ -732,14 +740,10 @@ impl PlaceStorage {
                         .expect("Failed to append string");
                 }
                 {
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(
-                            &record.location as *const _ as *const u8,
-                            std::mem::size_of_val(&record.location),
-                        )
-                    };
+                    let mut __fx = [0u8; 16usize];
+                    (&record.location).__forgedb_encode(&mut __fx[0..16]);
                     self.location_col
-                        .append_bytes(bytes)
+                        .append_bytes(&__fx)
                         .expect("Failed to append to column");
                 }
                 self.tombstones
@@ -959,13 +963,9 @@ impl PlaceStorage {
                 .expect("Failed to append string");
         }
         {
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    &record.location as *const _ as *const u8,
-                    std::mem::size_of_val(&record.location),
-                )
-            };
-            self.location_col.append_bytes(bytes).expect("Failed to append to column");
+            let mut __fx = [0u8; 16usize];
+            (&record.location).__forgedb_encode(&mut __fx[0..16]);
+            self.location_col.append_bytes(&__fx).expect("Failed to append to column");
         }
         self.tombstones.append(deleted).expect("Failed to append tombstone");
         self.row_count += 1;
@@ -1005,11 +1005,12 @@ impl PlaceStorage {
             }
         };
         let location_value: GeoPoint = {
-            let bytes = self
+            let __fx_raw = self
                 .location_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const GeoPoint) }
+            let __fx: &[u8] = &__fx_raw;
+            GeoPoint::__forgedb_decode(&__fx[0..16], "Place", "location", row_index)
         };
         Some(Place {
             id: id_value,
@@ -1242,11 +1243,17 @@ impl PlaceStorage {
         let mut __views: Vec<PlacePageRef<'_>> = Vec::with_capacity(__page.len());
         for (__pslot, __ref) in __page.iter().enumerate() {
             let location_value: GeoPoint = {
-                let bytes = __page_bufs
+                let __fx_raw = __page_bufs
                     .location_col
                     .read_bytes(__pslot)
                     .expect("Failed to read from column");
-                unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const GeoPoint) }
+                let __fx: &[u8] = &__fx_raw;
+                GeoPoint::__forgedb_decode(
+                    &__fx[0..16],
+                    "Place",
+                    "location",
+                    __page_rows[__pslot],
+                )
             };
             __views
                 .push(PlacePageRef {
@@ -1317,11 +1324,17 @@ impl PlaceStorage {
                 if raw.as_bytes().first() == Some(&1u8) { Some(&raw[1..]) } else { None }
             };
             let location_value: GeoPoint = {
-                let bytes = __bufs
+                let __fx_raw = __bufs
                     .location_col
                     .read_bytes(__pslot)
                     .expect("Failed to read from column");
-                unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const GeoPoint) }
+                let __fx: &[u8] = &__fx_raw;
+                GeoPoint::__forgedb_decode(
+                    &__fx[0..16],
+                    "Place",
+                    "location",
+                    __rows[__start..__end][__pslot],
+                )
             };
             __views
                 .push(PlacePageRef {
@@ -1388,11 +1401,12 @@ impl PlaceStorageReader {
             }
         };
         let location_value: GeoPoint = {
-            let bytes = self
+            let __fx_raw = self
                 .location_col
                 .read_bytes(row_index)
                 .expect("Failed to read from column");
-            unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const GeoPoint) }
+            let __fx: &[u8] = &__fx_raw;
+            GeoPoint::__forgedb_decode(&__fx[0..16], "Place", "location", row_index)
         };
         Some(Place {
             id: id_value,
@@ -2304,13 +2318,11 @@ impl Database {
         Ok(__row_index_pairs)
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub struct CoordinatedDatabase {
     shared: SharedDatabase,
     coordinator: std::sync::Arc<forgedb_coordinator::client::CoordinatorClient>,
     last_refreshed_lsn: std::sync::atomic::AtomicU64,
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl CoordinatedDatabase {
     pub fn transaction_coordinated<T>(
         &self,
@@ -2474,7 +2486,6 @@ impl CoordinatedDatabase {
         Err(TxError::Conflict)
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl Database {
     pub(crate) fn __peer_refresh(&mut self) {
         let __from = self.place.row_count;

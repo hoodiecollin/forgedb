@@ -170,7 +170,7 @@ status: string? @default("pending")     // not applied at write; see the directi
   type position followed by `(`, so `bytes: i32` remains a perfectly valid field.
 - `json` rides the same variable-length column path as `string` (its serialized JSON, always valid UTF-8, is stored via the string column) but is typed `serde_json::Value`. It is **not indexable, filterable, or sortable** (no `^`/`&` index, no REST `?field=` filter/sort, no `find_by_*`) — JSON has no total order the closed-set matcher can key on. `json?` uses the same 1-byte presence tag as `string?`, so `None` and `Some(Value::Null)` round-trip distinctly.
 - `f64` **is filterable, sortable, and indexable** (`^`/`&`/composite `@index` + `find_by_*` + `find_by_*_range`), even though Rust's `f64` has no `Ord`. The index key is the IEEE 754 **total-order encoding**, which gives a strict order `-Inf < negatives < ±0 < positives < +Inf < NaN` — so `NaN` and both infinities are each their own bucket rather than sharing the null bucket with an unset value (#242). Two canonicalizations follow from float equality: `-0.0` keys as `0.0` (they compare equal, so a probe of one finds the other), and all `NaN` payloads fold to one key. Note `NaN` sorts **above** every number, so it is excluded from any finite range. For money or quantities use `decimal` — binary floats cannot represent `0.1` exactly, and no index key can repair that.
-- `decimal` is an **exact** fixed-point number (`rust_decimal::Decimal`) for money/quantity where `f64` would drift. It rides the fixed **16-byte column** path (like `uuid`), encoded via `Decimal::serialize()`/`deserialize()`. It serializes to/from JSON as a **string** (precision-preserving; the TS SDK types it `string`, OpenAPI `{type:string,format:decimal}`). Because `Decimal` is `Ord`+`Hash` it **is filterable, sortable, and indexable** (`^`/`&`/composite `@index` + `find_by_*`) — the index key is normalized (`.normalize()`) so scale-only differences (`1.0` vs `1.00`) share one bucket. `decimal?` (`Option<Decimal>`) rides the same nullable fixed-byte path as `timestamp?`/`u64?`. Bare `decimal` only — `decimal(p, s)` precision/scale metadata is not yet parsed (deferred).
+- `decimal` is an **exact** fixed-point number (`rust_decimal::Decimal`) for money/quantity where `f64` would drift. It rides the fixed **16-byte column** path (like `uuid`), encoded via `Decimal::serialize()`/`deserialize()`. It serializes to/from JSON as a **string** (precision-preserving; the TS SDK types it `string`, OpenAPI `{type:string,format:decimal}`). Because `Decimal` is `Ord`+`Hash` it **is filterable, sortable, and indexable** (`^`/`&`/composite `@index` + `find_by_*`) — the index key is normalized (`.normalize()`) so scale-only differences (`1.0` vs `1.00`) share one bucket. `decimal?` (`Option<Decimal>`) rides the same nullable fixed-width path as `timestamp?`/`u64?`: a presence byte, then the same 16 `serialize()` bytes (17 in all; see [§7](#fixed-width-encoding)). Bare `decimal` only — `decimal(p, s)` precision/scale metadata is not yet parsed (deferred).
 
 ### Timestamps and declared precision — `timestamp(s|ms|us)`
 
@@ -292,9 +292,9 @@ Account {
   measured a fixed slot against pointer storage across 200 configurations: the slot
   wins while it is small and loses once it is wide. Past that point prefer `string`
   unless the value has to be a fixed-width key.
-- **It cannot go inside a `struct` or a `[T; N]`.** Those store their fields as the
-  Rust value's bytes, and the Rust value here is a heap `String` — see §7. Use
-  `bytes(N)` there.
+- **It cannot go inside a `struct` or a `[T; N]`.** A member of either must be one of the
+  types the [fixed-width encoding](#fixed-width-encoding) covers, and `string(N)` is not one of
+  them. Use `bytes(N)` there.
 - **It can be a model's identity** — see the next section, which is where the Rust
   value stops being a `String`.
 
@@ -360,7 +360,7 @@ Order {
 ```
 
 - **Declaration:** `enum Name { V1, V2, ... }` — name PascalCase (parser-enforced), variants PascalCase, unique, non-empty; trailing comma optional. Enums may be declared **before or after** the models that reference them.
-- **Storage:** a fixed **1-byte `u8` discriminant** column (variants map to `0..N` in declaration order; a codegen error if an enum has more than 256 variants). Nullable enum is a 2-byte `[present, disc]` column, so `None` and `Some(variant-0)` round-trip distinctly.
+- **Storage:** a fixed **1-byte `u8` discriminant** column (variants map to `0..N` in declaration order; a codegen error if an enum has more than 256 variants). A nullable enum of up to 255 variants is **one byte**: `0x00` is `None` and `discriminant + 1` is `Some`, so `None` and `Some(variant-0)` round-trip distinctly. An enum of 256 variants uses every byte value, so its nullable form keeps a 2-byte `[presence][discriminant]` slot. See [§7](#fixed-width-encoding).
 - **Rust:** a fieldless `#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]` enum. **Serialized as the variant NAME string**, so REST / TS / JSON all agree on `"Active"`.
 - **TypeScript:** a closed string union (`export type OrderStatus = "Pending" | ...`). **OpenAPI:** `{ "type": "string", "enum": [...] }`.
 - **Filter / sort / index:** because the enum is `Ord`+`Hash` it **is filterable, sortable, and indexable** (`^`/`&`/composite `@index` + `find_by_*`) — sort orders by **declaration order** (the discriminant), and the index key is the variant **name** string. No runtime validation is needed on the Rust path (a closed enum cannot hold an invalid variant); an invalid variant string on the REST boundary fails serde `Deserialize` → 4xx automatically.
@@ -577,10 +577,10 @@ field: [type; count]
 ```
 
 **Rules:**
-- Inner type can be primitive (`u32`, `string`, etc.) or struct name
+- Inner type must be fixed-width: a numeric, `bool`, `uuid`, `timestamp`, `decimal`, `bytes(N)`, an enum, a struct, another fixed array, or a nullable one of these
 - Count must be numeric literal
 - Parsed as `FieldType::FixedArray(Box<FieldType>, usize)` (`crates/parser/src/ast.rs:55`)
-- **Must be fixed-size types** (can't use in variable-length types like `string` inside arrays in structs) (`crates/parser/src/ast.rs:169-176`)
+- `string`, `string(N)` and `json` elements are refused: `forgedb generate` fails with an error naming the field
 
 **Example:**
 ```
@@ -591,10 +591,12 @@ Product {
 ```
 
 Note there is no way to put *text* in a fixed array. `string` is variable-length;
-`string(N)` has a fixed *column* slot but its Rust value is a heap `String`, and a
-fixed array is stored by writing the element values' bytes — embedding one would
-persist a pointer, so it is a schema error. `bytes(N)` is not a string type. Model a
-list of strings as a related model.
+`string(N)` has a fixed *column* slot but is not a member type the
+[fixed-width encoding](#fixed-width-encoding) covers, so it is a schema error. `bytes(N)` is not
+a string type. Model a list of strings as a related model.
+
+An array is stored as its elements' encodings back to back: `[u32; 3]` is 12 bytes and
+`[u32; 3]?` is 13.
 
 ### Inline Structs
 
@@ -620,10 +622,13 @@ field: StructName?         // optional struct field
 
 **This rules out text.** A struct cannot hold a `string`, and `bytes(N)` is not a string
 type — so there is no way to embed an address, a name, or any other free text in a
-struct. Nor can it hold a `string(N)`: that type's *column* is fixed-width, but a struct
-is persisted by writing the Rust value's bytes and the Rust value is a heap `String`, so
-embedding one would store a pointer. Text belongs on the model, or on a related model.
-Structs are for fixed-width numeric/binary groupings.
+struct. Nor can it hold a `string(N)`: that type's *column* is fixed-width, but it is not a
+member type the [fixed-width encoding](#fixed-width-encoding) covers. Text belongs on the model,
+or on a related model. Structs are for fixed-width numeric/binary groupings.
+
+A struct is stored as its fields' encodings in declaration order, with no padding. A nullable
+member carries its own presence byte. `struct Point { x: i32  y: i32  z: i64? }` is
+4 + 4 + 9 = 17 bytes, and `Point?` is 18.
 
 **Example:**
 ```
@@ -639,6 +644,51 @@ Product {
   packed: Dimensions?       // optional embedded fixed-size group
 }
 ```
+
+### Fixed-width encoding
+
+Every fixed-width column slot has a stated byte layout (engine format generation 3, #267), so
+a tool can read a column file from the schema alone. All integers are little-endian.
+
+| Type | Bytes |
+|---|---|
+| `u32`, `i32` | 4 |
+| `u64`, `i64`, `timestamp` (an `i64` of microseconds), `f64` (`to_bits`) | 8 |
+| `uuid` | 16 raw bytes |
+| `decimal` | 16, `rust_decimal::Decimal::serialize()` |
+| `bytes(N)` | N raw bytes |
+| `bool` | 1: `0x00` false, `0x01` true |
+| enum | 1: the discriminant (declaration order) |
+| `[T; N]` | N encodings of `T` back to back |
+| struct | its fields' encodings in declaration order, no padding |
+
+A **nullable** slot (`T?`, `?Model`, `Struct?`, and a nullable struct member) is a presence
+byte followed by the payload: `0x00` is `None` and `0x01` is `Some`. A `None` payload is
+all zeros. Two types use one byte and no separate presence byte:
+
+- **`bool?`**: bit 0 is "present" and bit 1 is the value. `0b00` is `None`, `0b01` is
+  `Some(false)`, `0b11` is `Some(true)`. Any other value is corrupt.
+- **A nullable enum of up to 255 variants**: `0x00` is `None` and `discriminant + 1` is
+  `Some`. A 256-variant enum keeps `[presence][discriminant]`.
+
+All zeros is `None` for every nullable type, so a slot that crash recovery fills with zeros
+reads back as `None`. The generated reader checks every presence, `bool` and enum byte, and
+panics naming the model, the field and the row when one holds a value the table does not
+allow. It does not check that a `None` payload is zero.
+
+| Example | Bytes |
+|---|---|
+| `i64?`, `f64?`, `timestamp?` | 9 |
+| `u32?` | 5 |
+| `decimal?`, `uuid?` | 17 |
+| `bool?` | 1 |
+| `Color?` (3 variants) | 1 |
+| `[u32; 3]?` | 13 |
+| `Point` (`x: i32  y: i32  z: i64?`) | 17 |
+| `Point?` | 18 |
+
+A `string(N)` slot has its own layout, described in §3, and `string` and `json` are
+variable-length columns.
 
 ### Composite Indexes
 

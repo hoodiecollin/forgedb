@@ -1,5 +1,6 @@
 [changelog]
 header = """
+# Changelog
 
 All notable changes to the ForgeDB core (the `forgedb` CLI and its published
 substrate crates) are documented here. This file is generated from conventional
@@ -11,13 +12,16 @@ and the project honors [Semantic Versioning](https://semver.org) per `docs/SEMVE
 
 body = """
 {% if version %}\
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
 {% else %}\
+## [Unreleased]
 {% endif %}\
 {% if commits | filter(attribute="breaking", value=true) | length > 0 %}
 > **Breaking release — upgrading needs action.** Required migration steps are in
 > [docs/UPGRADING.md](https://github.com/hoodiecollin/forgedb/blob/main/docs/UPGRADING.md).
 {% endif %}\
 {% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
 {% if commit.breaking %}**breaking:** {% endif %}\

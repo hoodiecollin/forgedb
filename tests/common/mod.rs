@@ -120,11 +120,57 @@ pub fn generate_compile_run_in(
     driver: &str,
     data_dir: Option<&Path>,
 ) -> (Output, PathBuf) {
+    generate_compile_run_full(tag, schema, None, driver, data_dir)
+}
+
+pub fn generate_compile_run_configured(
+    tag: &str,
+    schema: &str,
+    config: &str,
+    driver: &str,
+) -> (Output, PathBuf) {
+    generate_compile_run_full(tag, schema, Some(config), driver, None)
+}
+
+fn generate_compile_run_full(
+    tag: &str,
+    schema: &str,
+    config: Option<&str>,
+    driver: &str,
+    data_dir: Option<&Path>,
+) -> (Output, PathBuf) {
+    let (bin, proj) = generate_compile_full(tag, schema, config, driver);
+    let forgedb = env!("CARGO_BIN_EXE_forgedb");
+    let out = Command::new(bin)
+        .arg(
+            data_dir
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| proj.join("data")),
+        )
+        .arg(forgedb)
+        .output()
+        .expect("run driver");
+    (out, proj)
+}
+
+pub fn generate_compile(tag: &str, schema: &str, driver: &str) -> (PathBuf, PathBuf) {
+    generate_compile_full(tag, schema, None, driver)
+}
+
+fn generate_compile_full(
+    tag: &str,
+    schema: &str,
+    config: Option<&str>,
+    driver: &str,
+) -> (PathBuf, PathBuf) {
     let proj = std::env::temp_dir().join(format!("forgedb-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&proj);
     std::fs::create_dir_all(&proj).unwrap();
 
     write(&proj.join("schema.forge"), schema);
+    if let Some(config) = config {
+        write(&proj.join("forgedb.toml"), config);
+    }
     let forgedb = env!("CARGO_BIN_EXE_forgedb");
     let generated = Command::new(forgedb)
         .args(["generate", "all", "--output", "src", "--schema", "schema.forge"])
@@ -155,16 +201,7 @@ pub fn generate_compile_run_in(
         String::from_utf8_lossy(&build.stderr)
     );
 
-    let out = Command::new(target.join(format!("debug/{tag}")))
-        .arg(
-            data_dir
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| proj.join("data")),
-        )
-        .arg(forgedb)
-        .output()
-        .expect("run driver");
-    (out, proj)
+    (target.join(format!("debug/{tag}")), proj)
 }
 
 pub fn build_warnings(proj: &Path) -> String {

@@ -3,7 +3,6 @@ use forgedb_codegen::{
     ApiGenerator, FfiGenerator, GenConfig, GoGenerator, GoSdkGenerator, HopPlan, ModelOp,
     NapiGenerator, OpenApiGenerator, PyO3Generator, PythonSdkGenerator, RustGenerator,
     RustSdkGenerator, TransformGenerator, TransformPlan, TypeScriptGenerator, VersionSchema,
-    WasmGenerator,
 };
 use forgedb_codegen::{EngineHopPlan, EngineMigrationGenerator};
 use forgedb_parser::ast::{ComponentProtocol, ComponentReference, IndexType, RelationInclusion};
@@ -40,7 +39,7 @@ fn simple_user_schema() -> Schema {
                 },
                 Field { position: None,
                     name: "age".to_string(),
-                    field_type: FieldType::OptionalStructType("u32".to_string()),
+                    field_type: FieldType::Nullable(Box::new(FieldType::U32)),
                     auto_generate: false,
                     unique: false,
                     indexed: false,
@@ -344,14 +343,14 @@ fn test_api_generation_ws_handlers_check_origin() {
 
     let extensions = code.matches("Extension<AllowedOrigins>").count();
     assert!(
-        extensions >= 3,
-        "all three WS upgrade handlers (/subscribe, /live-query, /replicate) must \
-         take the allow-list; found {extensions}"
+        extensions >= 2,
+        "both WS upgrade handlers (/subscribe, /live-query) must take the allow-list; \
+         found {extensions}"
     );
     let checks = code.matches("allowed.permits(__origin_of(&headers))").count();
     assert!(
-        checks >= 3,
-        "all three WS upgrade handlers must gate on the origin; found {checks}"
+        checks >= 2,
+        "both WS upgrade handlers must gate on the origin; found {checks}"
     );
     assert!(
         code.contains("StatusCode::FORBIDDEN"),
@@ -431,6 +430,56 @@ fn test_api_generation_metrics_toggle() {
     assert!(!c.contains("\"/metrics\""), "metrics=false omits the /metrics route (#151)");
     assert!(c.contains("async fn __snapshot("), "/snapshot is unaffected by the metrics toggle");
     assert!(c.contains("\"/health\"") && c.contains("\"/ready\""), "/health + /ready unaffected");
+}
+
+#[test]
+fn allow_unknown_query_params_drops_only_the_unknown_key_refusals() {
+    let schema = multi_model_schema();
+
+    let strict = memoized_code("ApiGenerator", &schema, || ApiGenerator::generate(&schema).unwrap().code);
+    assert!(
+        strict.contains("\"unknown query parameter `{}`; accepted parameters: {}\""),
+        "the default refuses unknown query keys"
+    );
+    assert!(
+        strict.contains("fn __user_stream_param_refusal("),
+        "the default refuses unknown stream keys"
+    );
+
+    let cfg = GenConfig {
+        allow_unknown_query_params: true,
+        ..GenConfig::DEFAULT
+    };
+    let lenient = ApiGenerator::generate_with_config(&schema, cfg).unwrap().code;
+    let lenient_src = RustSource::generated("api_lenient.rs", lenient.clone());
+    let unknown_key_messages: Vec<String> = lenient_src
+        .string_literals()
+        .into_iter()
+        .filter(|l| l.starts_with("unknown query parameter"))
+        .collect();
+    assert_eq!(
+        unknown_key_messages,
+        Vec::<String>::new(),
+        "allow_unknown_query_params emits no unknown-key refusal on any endpoint"
+    );
+    let stream_refusals: Vec<String> = lenient_src
+        .free_fn_names()
+        .into_iter()
+        .filter(|n| n.ends_with("_stream_param_refusal"))
+        .collect();
+    assert_eq!(
+        stream_refusals,
+        Vec::<String>::new(),
+        "allow_unknown_query_params leaves the stream handlers without a refusal"
+    );
+    assert!(
+        lenient.contains("unknown sort field `{}`; sortable fields: {}"),
+        "an unknown sort field is still refused under allow_unknown_query_params"
+    );
+    assert!(
+        lenient.contains("unknown order `{}`; expected asc or desc"),
+        "an unrecognised order is still refused under allow_unknown_query_params"
+    );
 }
 
 #[test]
@@ -3253,10 +3302,10 @@ Author {
         page_default_limit: 25,
         page_max_limit: 500,
         metrics: true,
-        wasm_commit_debounce_ms: 250,
-        wasm_commit_max_frames: 100,
+        allow_unknown_query_params: false,
         replication_log_retention: 0,
         web: true,
+        raw_fixed_layout: false,
     };
     let custom = RustGenerator::generate_with_config(&schema, 1, cfg).unwrap().code;
     let c = flatten(&custom);
@@ -3509,161 +3558,6 @@ Tag {
         !flat.contains("matchrecord."),
         "recover_to must never branch on a decoded record field — offset is the only key"
     );
-}
-
-#[test]
-fn test_wasm_generation_transport() {
-    let src = r#"
-User {
-  id: +uuid
-  email: string
-  posts: [Post]
-  tags: [Tag]
-}
-
-Post {
-  id: +uuid
-  title: string
-  author: *User
-}
-
-Tag {
-  id: +uuid
-  label: string
-  users: [User]
-}
-"#;
-    let mut parser = forgedb_parser::Parser::new(src).unwrap();
-    let schema = parser.parse().unwrap();
-    let code = memoized_code("WasmGenerator", &schema, || WasmGenerator::generate(&schema).unwrap().code);
-    let flat: String = code.chars().filter(|c| !c.is_whitespace()).collect();
-
-    assert!(flat.contains("#[wasm_bindgen]"), "must annotate for wasm-bindgen");
-    assert!(flat.contains("pubstructReplica"), "must expose a Replica struct");
-    assert!(flat.contains("pubasyncfnopen("), "lifecycle: open");
-    assert!(flat.contains("js_name=applyWire"), "lifecycle: applyWire");
-    assert!(flat.contains("pubasyncfncommit("), "lifecycle: commit");
-    assert!(flat.contains("pubfnwatermark(&self)->u64"), "lifecycle: watermark");
-    assert!(
-        flat.contains("apply_frame(&ev)"),
-        "applyWire replays through the generated apply_frame"
-    );
-
-    for js in [
-        "js_name=\"getUser\"", "js_name=\"userCount\"", "js_name=\"allUsers\"",
-        "js_name=\"getPost\"", "js_name=\"postCount\"", "js_name=\"allPosts\"",
-        "js_name=\"getTag\"", "js_name=\"tagCount\"", "js_name=\"allTags\"",
-    ] {
-        assert!(flat.contains(js), "missing core read {js}");
-    }
-
-    assert!(flat.contains("js_name=\"postAuthor\""), "forward FK getter");
-    assert!(flat.contains("js_name=\"userPosts\""), "reverse one-to-many getter");
-    assert!(flat.contains("js_name=\"userTags\""), "M2M forward query");
-    assert!(flat.contains("js_name=\"tagUsers\""), "M2M reverse query");
-
-    assert!(flat.contains(".post_author(&__rec)"), "forward FK resolves via generated getter");
-    assert!(flat.contains(".user_posts(__pk)"), "reverse getter calls generated method");
-
-    for forbidden in [".insert(", ".update(", ".delete(", "js_name=\"linkUserTag\"", "fnlink_"] {
-        assert!(
-            !flat.contains(forbidden),
-            "transport must expose no mutator (found {forbidden})"
-        );
-    }
-}
-
-#[test]
-fn test_wasm_generation_async_client_and_worker() {
-    let src = r#"
-User {
-  id: +uuid
-  email: string
-  posts: [Post]
-  tags: [Tag]
-}
-
-Post {
-  id: +uuid
-  title: string
-  author: *User
-}
-
-Tag {
-  id: +uuid
-  label: string
-  users: [User]
-}
-"#;
-    let mut parser = forgedb_parser::Parser::new(src).unwrap();
-    let schema = parser.parse().unwrap();
-
-    let replica = memoized_code("WasmGenerator", &schema, || WasmGenerator::generate(&schema).unwrap().code);
-    let client = WasmGenerator::generate_client(&schema).unwrap().code;
-    let worker = WasmGenerator::worker_bootstrap();
-
-    assert!(
-        worker.contains("const COMMIT_DEBOUNCE_MS = 250;")
-            && worker.contains("const COMMIT_MAX_FRAMES = 100;"),
-        "default worker bootstrap keeps 250ms / 100 frames (#148)"
-    );
-    let custom_worker = WasmGenerator::worker_bootstrap_with_config(GenConfig {
-        wasm_commit_debounce_ms: 500,
-        wasm_commit_max_frames: 40,
-        ..GenConfig::DEFAULT
-    });
-    assert!(
-        custom_worker.contains("const COMMIT_DEBOUNCE_MS = 500;")
-            && custom_worker.contains("const COMMIT_MAX_FRAMES = 40;"),
-        "worker bootstrap commit debounce/frames are configurable (#148)"
-    );
-    assert!(
-        custom_worker.contains("replica[method]") && custom_worker.contains("scheduleCommit"),
-        "the bootstrap stays the same schema-agnostic pipe (#148/#110)"
-    );
-
-    for name in [
-        "getUser", "userCount", "allUsers", "getPost", "postCount", "allPosts",
-        "getTag", "tagCount", "allTags", "postAuthor", "userPosts", "userTags", "tagUsers",
-    ] {
-        assert!(
-            client.contains(&format!("async {name}(")),
-            "client missing generated read {name}"
-        );
-    }
-
-    let lifecycle = ["init", "open", "applyWire", "commit", "watermark", "close"];
-    for line in client.lines() {
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("async ") {
-            let name = &rest[..rest.find('(').unwrap_or(rest.len())];
-            if lifecycle.contains(&name) {
-                continue;
-            }
-            assert!(
-                replica.contains(&format!("js_name = \"{name}\"")),
-                "client method `{name}` has no matching Replica read (strict-mirror violation)"
-            );
-        }
-    }
-
-    for forbidden in ["async create", "async insert", "async update", "async delete", "async link"] {
-        assert!(
-            !client.contains(forbidden),
-            "client must expose no mutator (found {forbidden})"
-        );
-    }
-
-    assert!(
-        worker.contains("replica[method](...args)"),
-        "worker dispatches reads generically by method name"
-    );
-    for schema_token in ["User", "Post", "Tag", "email", "title", "author", "getUser", "userPosts"] {
-        assert!(
-            !worker.contains(schema_token),
-            "worker bootstrap must be schema-agnostic (found `{schema_token}`)"
-        );
-    }
 }
 
 const SYM: &str = "blog_3f2a1b4c5d6e7f80_";
@@ -4333,7 +4227,7 @@ Reading {
 }
 
 #[test]
-fn test_api_generation_replication_endpoint() {
+fn test_api_generation_serves_no_replication_endpoint() {
     let src = r#"
 Post {
   id: +uuid
@@ -4349,55 +4243,26 @@ User {
     let mut parser = forgedb_parser::Parser::new(src).unwrap();
     let schema = parser.parse().unwrap();
     let code = memoized_code("ApiGenerator", &schema, || ApiGenerator::generate(&schema).unwrap().code);
-    let norm = code.replace(" :: ", "::").replace(" . ", ".");
+    let api = RustSource::generated("api.rs", code);
 
+    let routes = api.string_literals();
     assert!(
-        code.contains("async fn __replicate") && code.contains("async fn __handle_replicate"),
-        "the replication upgrade + handler are generated"
+        routes.iter().any(|r| r == "/health"),
+        "the route literals are readable, so the check below reads real routes: {routes:?}"
     );
     assert!(
-        norm.contains(".route(\"/replicate\", get(__replicate))")
-            || code.contains("/replicate"),
-        "the /replicate route is registered"
-    );
-
-    assert!(
-        code.contains("\"after\""),
-        "the handler resumes from the ?after=<offset> query param"
-    );
-    assert!(
-        norm.contains("catch_up_from(after, usize::MAX)"),
-        "the handler uses the broker's race-free catch_up_from"
-    );
-    assert!(
-        code.contains("ev.offset <= boundary"),
-        "the live tail is idempotent by absolute offset (skip <= boundary)"
+        routes.iter().all(|r| r != "/replicate"),
+        "the /replicate endpoint was removed with the browser target (#593): {routes:?}"
     );
 
-    assert!(
-        norm.contains("ev.to_wire()"),
-        "frames are sent as opaque binary wire bytes"
-    );
-    assert!(
-        code.contains("db.read().await.broker.clone()")
-            || norm.contains("db.read().await.broker.clone()"),
-        "the handler reads the shared broker from the Database"
-    );
-
-    let data_routes = code
-        .split("fn __data_routes")
-        .nth(1)
-        .and_then(|s| s.split("fn __ops_routes").next())
-        .unwrap_or("");
-    assert!(
-        data_routes.contains("/replicate"),
-        "the /replicate route must be behind the tenant-auth guard (in __data_routes)"
-    );
-
-    assert!(
-        !code.contains("match model_name"),
-        "the replication transport must not decode a field by model name"
-    );
+    let fns = api.free_fn_names();
+    assert!(fns.iter().any(|f| f == "__data_routes"), "{fns:?}");
+    for removed in ["__replicate", "__handle_replicate"] {
+        assert!(
+            fns.iter().all(|f| f != removed),
+            "`{removed}` served only the browser replica (#593): {fns:?}"
+        );
+    }
 }
 
 #[test]
@@ -4860,8 +4725,9 @@ Product {
         "decimal occupies a fixed column"
     );
     assert!(
-        code.contains("std::mem::size_of::<Option<rust_decimal::Decimal>>()"),
-        "nullable decimal sizes as Option<Decimal>"
+        code.contains("rust_decimal::Decimal::deserialize(__forgedb_take::<16>(__fx, 1))")
+            && code.contains(".copy_from_slice(&(__fx_x0).serialize())"),
+        "nullable decimal is a presence byte and Decimal::serialize(), not the private field order"
     );
 
     assert!(code.contains("price_index"), "^decimal is indexed");
@@ -4944,12 +4810,12 @@ Order {
         "non-null enum reads its discriminant back via __from_u8"
     );
     assert!(
-        code.contains("Some(v) => [1u8, v.__to_u8()]"),
-        "nullable enum encodes a presence tag + discriminant"
+        code.contains("Some(__fx_x0) => __fx_x0.__to_u8() + 1"),
+        "a nullable enum of up to 255 variants is one byte: 0 for None, discriminant + 1"
     );
     assert!(
-        code.contains("Some(OrderStatus::__from_u8(bytes[1]))"),
-        "nullable enum decodes present values via __from_u8"
+        code.contains("OrderStatus::__try_from_u8(__fx_b0 - 1)"),
+        "nullable enum decodes the byte minus one, refusing an out-of-range value"
     );
 
     assert!(code.contains("status_index"), "^enum field is indexed");
@@ -7581,8 +7447,12 @@ Comment {
     );
     assert!(code.contains("append_uuid"), "FK write path keeps `append_uuid`");
     assert!(
-        code.contains("size_of::<Option<Uuid>>()"),
-        "the optional FK keeps `Option<Uuid>` sizing"
+        code.contains("comment/fixed/uuid_2.bin\"), 17usize)"),
+        "the optional FK is a presence byte and a 16-byte uuid, under the `uuid` label"
+    );
+    assert!(
+        code.contains("Uuid::from_bytes(__forgedb_take::<16>(__fx, 1))"),
+        "the optional FK decodes the uuid after its presence byte"
     );
 }
 
@@ -8120,9 +7990,9 @@ fn test_engine_generation_bakes_one_schema_two_generations() {
 }
 
 #[test]
-fn test_engine_generation_refuses_an_unknown_hop() {
+fn test_engine_generation_refuses_a_backward_or_unknown_hop() {
     let schema = engine_hop_schema();
-    for (from, to) in [(2u32, 3u32), (1, 3), (2, 1)] {
+    for (from, to) in [(2u32, 1u32), (3, 4), (3, 3), (0, 3)] {
         let plan = EngineHopPlan {
             schema: &schema,
             schema_version: 1,
@@ -8131,11 +8001,67 @@ fn test_engine_generation_refuses_an_unknown_hop() {
         };
         let err = match EngineMigrationGenerator::generate(&plan, "x") {
             Err(e) => e,
-            Ok(_) => panic!("only 1 -> 2 exists, but {from} -> {to} generated"),
+            Ok(_) => panic!("{from} -> {to} is not a forward hop to a known generation, but it generated"),
         };
         assert!(
-            err.to_string().contains("the only hop is 1 → 2"),
-            "and it says which hop DOES exist: {err}"
+            err.to_string().contains("a hop goes forward") && err.to_string().contains("at most 3"),
+            "and it says which hops exist: {err}"
+        );
+    }
+}
+
+#[test]
+fn test_a_composite_type_without_a_stated_encoding_is_a_codegen_error_not_the_raw_path() {
+    let mut schema = parse_forge("Item {\n  id: +uuid\n  size: u32?\n}\n");
+    schema.models[0].fields[1].field_type = FieldType::OptionalStructType("Missing".to_string());
+    let err = RustGenerator::generate(&schema)
+        .expect_err("a ?Missing field with no struct Missing must not fall back to raw memory");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("'Item.size'") && msg.contains("no stated encoding"),
+        "the error names the field and the reason: {msg}"
+    );
+
+    let array = parse_forge("Note {\n  id: +uuid\n  tags: [string; 3]\n}\n");
+    let msg = RustGenerator::generate(&array)
+        .expect_err("[string; 3] has no fixed-width encoding")
+        .to_string();
+    assert!(msg.contains("'Note.tags'"), "the error names the field: {msg}");
+
+    let raw = RustGenerator::generate_with_config_and_engine(&schema, 1, 2, GenConfig::DEFAULT);
+    assert!(
+        raw.is_ok(),
+        "generation 2 hop modules keep the raw reader, so the check applies only from generation 3"
+    );
+}
+
+#[test]
+fn test_engine_generation_reads_the_raw_layout_and_writes_the_stated_one() {
+    let schema = engine_hop_schema();
+    for from in [1u32, 2] {
+        let plan = EngineHopPlan {
+            schema: &schema,
+            schema_version: 1,
+            from_engine: from,
+            to_engine: 3,
+        };
+        let out = EngineMigrationGenerator::generate(&plan, "x").unwrap();
+        let source = |rel: &str| &out.sources.iter().find(|(p, _)| p == rel).expect(rel).1;
+        let old = source(&format!("src/e{from}.rs"));
+        let new = source("src/e3.rs");
+        let main = source("src/main.rs");
+        assert!(
+            old.contains("read_unaligned"),
+            "e{from} reads composite values as the raw memory generation {from} wrote"
+        );
+        assert!(
+            new.contains("__forgedb_decode") && new.contains("__FORGEDB_WIDTH"),
+            "e3 writes the stated encoding"
+        );
+        assert_eq!(
+            main.contains("__rescale(__row.taken_at"),
+            from == 1,
+            "only a generation-1 source has timestamps in seconds: {main}"
         );
     }
 }
@@ -8176,14 +8102,6 @@ fn api_for(src: &str) -> String {
         let mut parser = forgedb_parser::Parser::new(src).unwrap();
         let schema = parser.parse().unwrap();
         memoized_code("ApiGenerator", &schema, || ApiGenerator::generate(&schema).unwrap().code)
-    }).to_string()
-}
-
-fn wasm_for(src: &str) -> String {
-    forgedb_source_guard::cached_source(&format!("wasm:{src}"), || {
-        let mut parser = forgedb_parser::Parser::new(src).unwrap();
-        let schema = parser.parse().unwrap();
-        memoized_code("WasmGenerator", &schema, || WasmGenerator::generate(&schema).unwrap().code)
     }).to_string()
 }
 
@@ -8320,20 +8238,6 @@ fn test_api_generation_id_parse_type_resolves_a_relation_identity() {
     assert!(
         !f.contains("id.parse::<Uuid>()"),
         "the old raw-FieldType match sent BOTH models' segments to Uuid: {f:.800}"
-    );
-}
-
-#[test]
-fn test_wasm_generation_replica_parses_a_string_key() {
-    let code = wasm_for("Doc {\n  id: string(26!)\n  title: string\n}\n");
-    let f = flat(&code);
-    assert!(
-        f.contains("<InlineStr<26usize>>::try_from(id.as_str()).ok()"),
-        "the replica parses the key as the key type: {f:.800}"
-    );
-    assert!(
-        !f.contains("Uuid::parse_str(&id).ok()"),
-        "and never as a uuid"
     );
 }
 
@@ -8584,13 +8488,6 @@ fn test_generators_agree_on_which_field_is_the_identity() {
         !api.contains("id.parse::<u64>()"),
         "not the sequence's: {api:.400}"
     );
-
-    let wasm = flat(&wasm_for(src));
-    assert!(
-        wasm.contains("id.parse::<u32>()"),
-        "the browser replica agrees: {wasm:.400}"
-    );
-    assert!(!wasm.contains("id.parse::<u64>()"), "{wasm:.400}");
 }
 
 #[test]
@@ -8996,7 +8893,7 @@ Note {
   status: Status
   at: timestamp
   origin: Point
-  tags: [string; 3]
+  tags: [u32; 3]
 }
 "#,
     )
