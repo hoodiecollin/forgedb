@@ -374,7 +374,7 @@ impl AuthorStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Author) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_author(&record)?;
@@ -1450,7 +1450,7 @@ impl PostStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Post) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_post(&record)?;
@@ -3251,6 +3251,9 @@ impl Database {
         id: Uuid,
         record: Author,
     ) -> Result<bool, ValidationError> {
+        if !self.author.is_live(&id) {
+            return Ok(false);
+        }
         self.author.update(id, record)
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, ValidationError> {
@@ -3280,6 +3283,9 @@ impl Database {
         id: Uuid,
         record: Post,
     ) -> Result<bool, ValidationError> {
+        if !self.post.is_live(&id) {
+            return Ok(false);
+        }
         if self.author.get(record.author_id).is_none() {
             return Err(ValidationError::DanglingReference {
                 model: "Post",

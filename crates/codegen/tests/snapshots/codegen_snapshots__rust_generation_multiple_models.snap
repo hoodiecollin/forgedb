@@ -374,7 +374,7 @@ impl UserStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: User) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_user(&record)?;
@@ -1306,7 +1306,7 @@ impl PostStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Post) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_post(&record)?;
@@ -2373,6 +2373,9 @@ impl Database {
         id: Uuid,
         record: User,
     ) -> Result<bool, ValidationError> {
+        if !self.user.is_live(&id) {
+            return Ok(false);
+        }
         self.user.update(id, record)
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, ValidationError> {
@@ -2386,6 +2389,9 @@ impl Database {
         id: Uuid,
         record: Post,
     ) -> Result<bool, ValidationError> {
+        if !self.post.is_live(&id) {
+            return Ok(false);
+        }
         self.post.update(id, record)
     }
     pub fn delete_user(&mut self, id: Uuid) -> Result<bool, ValidationError> {

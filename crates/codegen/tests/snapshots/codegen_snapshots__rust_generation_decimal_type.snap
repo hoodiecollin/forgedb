@@ -503,7 +503,7 @@ impl ProductStorage {
         id: Uuid,
         record: Product,
     ) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_product(&record)?;
@@ -2063,6 +2063,9 @@ impl Database {
         id: Uuid,
         record: Product,
     ) -> Result<bool, ValidationError> {
+        if !self.product.is_live(&id) {
+            return Ok(false);
+        }
         self.product.update(id, record)
     }
     pub fn delete_product(&mut self, id: Uuid) -> Result<bool, ValidationError> {

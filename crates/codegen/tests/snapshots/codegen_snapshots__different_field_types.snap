@@ -481,7 +481,7 @@ impl ComplexModelStorage {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         #[allow(unused_mut)]
@@ -1758,6 +1758,9 @@ impl Database {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, ValidationError> {
+        if !self.complex_model.is_live(&id) {
+            return Ok(false);
+        }
         self.complex_model.update(id, record)
     }
     pub fn delete_complex_model(&mut self, id: Uuid) -> Result<bool, ValidationError> {

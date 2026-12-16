@@ -393,7 +393,7 @@ impl UserStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: User) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_user(&record)?;
@@ -1540,7 +1540,7 @@ impl PostStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Post) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_post(&record)?;
@@ -3254,7 +3254,7 @@ impl TagStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Tag) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_tag(&record)?;
@@ -4829,6 +4829,9 @@ impl Database {
         id: Uuid,
         record: User,
     ) -> Result<bool, ValidationError> {
+        if !self.user.is_live(&id) {
+            return Ok(false);
+        }
         self.user.update(id, record)
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, ValidationError> {
@@ -4858,6 +4861,9 @@ impl Database {
         id: Uuid,
         record: Post,
     ) -> Result<bool, ValidationError> {
+        if !self.post.is_live(&id) {
+            return Ok(false);
+        }
         if self.user.get(record.author).is_none() {
             return Err(ValidationError::DanglingReference {
                 model: "Post",
@@ -4887,6 +4893,9 @@ impl Database {
         id: Uuid,
         record: Tag,
     ) -> Result<bool, ValidationError> {
+        if !self.tag.is_live(&id) {
+            return Ok(false);
+        }
         self.tag.update(id, record)
     }
     pub fn delete_user(&mut self, id: Uuid) -> Result<bool, ValidationError> {

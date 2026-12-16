@@ -499,7 +499,7 @@ impl PlaceStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: u64, record: Place) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_place(&record)?;
@@ -1720,6 +1720,9 @@ impl Database {
         id: u64,
         record: Place,
     ) -> Result<bool, ValidationError> {
+        if !self.place.is_live(&id) {
+            return Ok(false);
+        }
         self.place.update(id, record)
     }
     pub fn delete_place(&mut self, id: u64) -> Result<bool, ValidationError> {

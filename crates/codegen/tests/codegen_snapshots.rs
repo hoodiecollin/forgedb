@@ -1876,8 +1876,8 @@ Counter {
     );
 
     assert!(
-        code.contains("if !self.id_to_row.contains_key(&id)"),
-        "update must no-op on an absent id"
+        code.contains("if !self.is_live(&id)"),
+        "update must no-op on an absent or deleted id"
     );
 
     assert!(

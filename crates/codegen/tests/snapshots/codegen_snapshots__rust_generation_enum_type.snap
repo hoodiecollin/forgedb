@@ -544,7 +544,7 @@ impl OrderStorage {
         Ok(id)
     }
     pub fn update(&mut self, id: Uuid, record: Order) -> Result<bool, ValidationError> {
-        if !self.id_to_row.contains_key(&id) {
+        if !self.is_live(&id) {
             return Ok(false);
         }
         validate_order(&record)?;
@@ -2084,6 +2084,9 @@ impl Database {
         id: Uuid,
         record: Order,
     ) -> Result<bool, ValidationError> {
+        if !self.order.is_live(&id) {
+            return Ok(false);
+        }
         self.order.update(id, record)
     }
     pub fn delete_order(&mut self, id: Uuid) -> Result<bool, ValidationError> {

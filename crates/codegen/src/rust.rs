@@ -4680,7 +4680,7 @@ impl RustGenerator {
         let versions_push = Self::id_versions_push_stmt(model, &recv, &id_tok, &quote! { row_index });
 
         Some(quote! {
-            if !self.id_to_row.contains_key(&id) {
+            if !self.is_live(&id) {
                 return Ok(false);
             }
             #ts_gate
@@ -7605,6 +7605,9 @@ impl RustGenerator {
                 }
 
                 pub fn #update_fn(&mut self, id: #id_type, record: #model_ident) -> Result<bool, ValidationError> {
+                    if !self.#storage_field.is_live(&id) {
+                        return Ok(false);
+                    }
                     #(#fk_checks)*
                     self.#storage_field.update(id, record)
                 }
