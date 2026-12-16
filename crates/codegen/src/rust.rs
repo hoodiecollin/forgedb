@@ -7856,6 +7856,8 @@ impl RustGenerator {
                 staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
                 staged_unique_keys:
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
+                released_unique_keys:
+                    std::collections::BTreeSet<(&'static str, &'static str, String)>,
                 #seq_field
                 deferred_error: Option<TxError>,
                 committed: bool,
@@ -7870,6 +7872,7 @@ impl RustGenerator {
                         pending_events: Vec::new(),
                         staged_rows: std::collections::HashMap::new(),
                         staged_unique_keys: std::collections::BTreeSet::new(),
+                        released_unique_keys: std::collections::BTreeSet::new(),
                         #seq_init
                         deferred_error: None,
                         committed: false,
@@ -8173,69 +8176,21 @@ impl RustGenerator {
             let ts_gate = Self::generate_timestamp_write_gate(schema, model);
 
             let seq_claim = Self::generate_sequence_claim_staging(model);
-            let unique_checks_insert: Vec<_> = Self::indexed_fields(model)
-                .iter()
-                .filter(|f| f.unique)
-                .map(|f| {
-                    let ident = Self::index_field_ident(f);
-                    let fident = format_ident!("{}", f.name);
-                    let fname = f.name.as_str();
-                    let mtag = model.name.as_str();
-                    let key = Self::index_key_expr(schema, &f.field_type, Self::index_value_expr(&f.field_type,
-                        quote! { record.#fident },
-                    ));
-                    quote! {
-                        {
-                            let __uk: String = { #key };
-                            if self.staged_unique_keys.contains(&(#mtag, #fname, __uk.clone())) {
-                                return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                            }
-                            {
-                                let __db = self.inner.read().unwrap();
-                                if __db.#field.#ident.get(&__uk).is_some_and(|__ids| !__ids.is_empty()) {
-                                    return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                                }
-                            }
-                            self.staged_unique_keys.insert((#mtag, #fname, __uk));
-                        }
+            let committed_holds = |ident: &proc_macro2::Ident| {
+                quote! {
+                    {
+                        let __db = self.inner.read().unwrap();
+                        __db.#field.#ident
+                            .get(__uk)
+                            .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner))
                     }
-                })
-                .collect();
-
-            let unique_checks_update: Vec<_> = Self::indexed_fields(model)
-                .iter()
-                .filter(|f| f.unique)
-                .map(|f| {
-                    let ident = Self::index_field_ident(f);
-                    let fident = format_ident!("{}", f.name);
-                    let fname = f.name.as_str();
-                    let mtag = model.name.as_str();
-                    let key = Self::index_key_expr(schema, &f.field_type, Self::index_value_expr(&f.field_type,
-                        quote! { record.#fident },
-                    ));
-                    quote! {
-                        {
-                            let __uk: String = { #key };
-                            {
-                                let __db = self.inner.read().unwrap();
-                                if let Some(__ids) = __db.#field.#ident.get(&__uk) {
-                                    if __ids.iter().any(|__i| *__i != id) {
-                                        return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                                    }
-                                }
-                            }
-                            let __committed_owns = {
-                                let __db = self.inner.read().unwrap();
-                                __db.#field.#ident.get(&__uk).is_some_and(|__ids| __ids.contains(&id))
-                            };
-                            if !__committed_owns && self.staged_unique_keys.contains(&(#mtag, #fname, __uk.clone())) {
-                                return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                            }
-                            self.staged_unique_keys.insert((#mtag, #fname, __uk));
-                        }
-                    }
-                })
-                .collect();
+                }
+            };
+            let (unique_checks_insert, unique_claims_insert) =
+                Self::txn_unique_claims(schema, model, &committed_holds, false);
+            let (unique_checks_update, unique_claims_update) =
+                Self::txn_unique_claims(schema, model, &committed_holds, true);
+            let unique_releases = Self::txn_unique_releases(schema, model);
 
             let fk_checks: Vec<_> = model
                 .fields
@@ -8338,9 +8293,11 @@ impl RustGenerator {
                     if self.#get_fn(record.#id_field).is_some() {
                         return Err(TxError::Validation(#id_conflict));
                     }
+                    let __owner = record.#id_field;
                     #(#unique_checks_insert)*
-                    #seq_claim
                     #(#fk_checks)*
+                    #(#unique_claims_insert)*
+                    #seq_claim
                     let id = record.#id_field;
                     let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                     let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -8350,13 +8307,16 @@ impl RustGenerator {
                 }
 
                 pub fn #update_fn(&mut self, id: #id_type, record: #model_name) -> Result<bool, TxError> {
-                    if self.#get_fn(id).is_none() {
-                        return Ok(false);
-                    }
+                    let __old = match self.#get_fn(id) {
+                        Some(r) => r,
+                        None => return Ok(false),
+                    };
                     #ts_gate
                     #validate_fn(&record)?;
+                    let __owner = id;
                     #(#unique_checks_update)*
                     #(#fk_checks)*
+                    #(#unique_claims_update)*
                     let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                     let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                     self.buffer.push((#model_tag, forgedb_changefeed::ChangeKind::Updated, __id_bytes.clone(), __bytes.clone(), false));
@@ -8387,6 +8347,7 @@ impl RustGenerator {
                     };
                     #(#restrict_checks)*
                     #(#cascade_mutations)*
+                    #(#unique_releases)*
                     let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                     let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                     self.buffer.push((#model_tag, forgedb_changefeed::ChangeKind::Deleted, __id_bytes.clone(), __bytes.clone(), true));
@@ -8461,6 +8422,7 @@ impl RustGenerator {
                             snap: __snap,
                             buffer: Vec::new(),
                             staged_unique_keys: std::collections::BTreeSet::new(),
+                            released_unique_keys: std::collections::BTreeSet::new(),
                             #seq_init
                             pending_events: Vec::new(),
                             deferred_error: None,
@@ -8529,6 +8491,8 @@ impl RustGenerator {
                 snap: DatabaseSnapshot,
                 buffer: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>, bool)>,
                 staged_unique_keys:
+                    std::collections::BTreeSet<(&'static str, &'static str, String)>,
+                released_unique_keys:
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
                 #seq_field
                 pending_events: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>)>,
@@ -8830,63 +8794,18 @@ impl RustGenerator {
         let ts_gate = Self::generate_timestamp_write_gate(schema, model);
 
         let seq_claim = Self::generate_sequence_claim_staging(model);
-        let unique_checks_insert: Vec<_> = Self::indexed_fields(model)
-            .iter()
-            .filter(|f| f.unique)
-            .map(|f| {
-                let ident = Self::index_field_ident(f);
-                let fident = format_ident!("{}", f.name);
-                let fname = f.name.as_str();
-                let mtag = model.name.as_str();
-                let key = Self::index_key_expr(schema, &f.field_type, Self::index_value_expr(&f.field_type,
-                    quote! { record.#fident },
-                ));
-                quote! {
-                    {
-                        let __uk: String = { #key };
-                        if self.db.#field.#ident.get(&__uk).is_some_and(|__ids| !__ids.is_empty()) {
-                            return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                        }
-                        if self.staged_unique_keys.contains(&(#mtag, #fname, __uk.clone())) {
-                            return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                        }
-                        self.staged_unique_keys.insert((#mtag, #fname, __uk));
-                    }
-                }
-            })
-            .collect();
-        let unique_checks_update: Vec<_> = Self::indexed_fields(model)
-            .iter()
-            .filter(|f| f.unique)
-            .map(|f| {
-                let ident = Self::index_field_ident(f);
-                let fident = format_ident!("{}", f.name);
-                let fname = f.name.as_str();
-                let mtag = model.name.as_str();
-                let key = Self::index_key_expr(schema, &f.field_type, Self::index_value_expr(&f.field_type,
-                    quote! { record.#fident },
-                ));
-                quote! {
-                    {
-                        let __uk: String = { #key };
-                        if let Some(__ids) = self.db.#field.#ident.get(&__uk) {
-                            if __ids.iter().any(|__i| *__i != id) {
-                                return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                            }
-                        }
-                        let __committed_owns = self.db.#field.#ident
-                            .get(&__uk)
-                            .is_some_and(|__ids| __ids.contains(&id));
-                        if !__committed_owns
-                            && self.staged_unique_keys.contains(&(#mtag, #fname, __uk.clone()))
-                        {
-                            return Err(TxError::Validation(ValidationError::Unique { model: #mtag, field: #fname }));
-                        }
-                        self.staged_unique_keys.insert((#mtag, #fname, __uk));
-                    }
-                }
-            })
-            .collect();
+        let committed_holds = |ident: &proc_macro2::Ident| {
+            quote! {
+                self.db.#field.#ident
+                    .get(__uk)
+                    .is_some_and(|__ids| __ids.iter().any(|__i| *__i != __owner))
+            }
+        };
+        let (unique_checks_insert, unique_claims_insert) =
+            Self::txn_unique_claims(schema, model, &committed_holds, false);
+        let (unique_checks_update, unique_claims_update) =
+            Self::txn_unique_claims(schema, model, &committed_holds, true);
+        let unique_releases = Self::txn_unique_releases(schema, model);
 
         let fk_checks: Vec<_> = model
             .fields
@@ -9001,9 +8920,11 @@ impl RustGenerator {
                 #ts_gate
                 #validate_fn(&record)?;
                 #refuse_live_identity
+                let __owner = record.#id_field;
                 #(#unique_checks_insert)*
-                #seq_claim
                 #(#fk_checks)*
+                #(#unique_claims_insert)*
+                #seq_claim
                 let id = record.#id_field;
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -9014,14 +8935,17 @@ impl RustGenerator {
             }
 
             pub fn #update_fn(&mut self, id: #id_type, record: #model_name) -> Result<bool, TxError> {
-                if self.#get_fn(id).is_none() {
-                    return Ok(false);
-                }
+                let __old = match self.#get_fn(id) {
+                    Some(r) => r,
+                    None => return Ok(false),
+                };
                 self.#mark_fn();
                 #ts_gate
                 #validate_fn(&record)?;
+                let __owner = id;
                 #(#unique_checks_update)*
                 #(#fk_checks)*
+                #(#unique_claims_update)*
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                 let __row = self.db.#field.__stage_append(record, false);
@@ -9054,6 +8978,7 @@ impl RustGenerator {
                 #(#restrict_checks)*
                 #(#cascade_mutations)*
                 self.#mark_fn();
+                #(#unique_releases)*
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                 let __row = self.db.#field.__stage_append(record, true);
@@ -9973,6 +9898,7 @@ impl RustGenerator {
                             snap: __snap,
                             buffer: Vec::new(),
                             staged_unique_keys: std::collections::BTreeSet::new(),
+                            released_unique_keys: std::collections::BTreeSet::new(),
                             #seq_init_coord
                             pending_events: Vec::new(),
                             deferred_error: None,

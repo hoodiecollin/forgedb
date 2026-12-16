@@ -1776,6 +1776,9 @@ pub struct TxHandle<'db> {
     >,
     staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    released_unique_keys: std::collections::BTreeSet<
+        (&'static str, &'static str, String),
+    >,
     deferred_error: Option<TxError>,
     committed: bool,
 }
@@ -1788,6 +1791,7 @@ impl<'db> TxHandle<'db> {
             pending_events: Vec::new(),
             staged_rows: std::collections::HashMap::new(),
             staged_unique_keys: std::collections::BTreeSet::new(),
+            released_unique_keys: std::collections::BTreeSet::new(),
             deferred_error: None,
             committed: false,
         }
@@ -1846,6 +1850,7 @@ impl<'db> TxHandle<'db> {
                 );
             }
         }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -1866,9 +1871,10 @@ impl<'db> TxHandle<'db> {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, TxError> {
-        if self.get_complex_model(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_complex_model(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
         self.__mark_complex_model();
         #[allow(unused_mut)]
         let mut record = record;
@@ -1886,6 +1892,7 @@ impl<'db> TxHandle<'db> {
             })?;
         }
         validate_complex_model(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.complex_model.__stage_append(record, false);
@@ -2186,6 +2193,7 @@ impl SharedDatabase {
                 snap: __snap,
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
+                released_unique_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
                 deferred_error: None,
             };
@@ -2259,6 +2267,9 @@ pub struct ConcurrentTxHandle {
     snap: DatabaseSnapshot,
     buffer: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>, bool)>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
+    released_unique_keys: std::collections::BTreeSet<
+        (&'static str, &'static str, String),
+    >,
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, Vec<u8>),
     >,
@@ -2296,6 +2307,7 @@ impl ConcurrentTxHandle {
                 }),
             );
         }
+        let __owner = record.id;
         let id = record.id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
@@ -2321,9 +2333,10 @@ impl ConcurrentTxHandle {
         id: Uuid,
         record: ComplexModel,
     ) -> Result<bool, TxError> {
-        if self.get_complex_model(id).is_none() {
-            return Ok(false);
-        }
+        let __old = match self.get_complex_model(id) {
+            Some(r) => r,
+            None => return Ok(false),
+        };
         #[allow(unused_mut)]
         let mut record = record;
         record.created_at = record.created_at.floor_to_micros(1000);
@@ -2340,6 +2353,7 @@ impl ConcurrentTxHandle {
             })?;
         }
         validate_complex_model(&record)?;
+        let __owner = id;
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         self.buffer
@@ -2605,6 +2619,7 @@ impl CoordinatedDatabase {
                 snap: __snap,
                 buffer: Vec::new(),
                 staged_unique_keys: std::collections::BTreeSet::new(),
+                released_unique_keys: std::collections::BTreeSet::new(),
                 pending_events: Vec::new(),
                 deferred_error: None,
             };
