@@ -68,7 +68,7 @@ A per-row insert pays one `F_FULLFSYNC` per row — the un-batched anti-pattern,
 | SQLite (one-txn batch) | 851 ms |
 | DuckDB (one-txn batch) | 1.33 s |
 
-Grouped ForgeDB beats SQLite and DuckDB at 10k rows at matched durability (10 000 rows re-measured 50.7 s → 373 ms, ~136×; the per-row barrier cost falls from ~10 ms to ~37 µs). Two caveats keep this honest. First, do not compare against the per-row `bulk_load_posts` path — that is the anti-pattern, not a fair number. Second, the residual for one very large transaction is the commit-time full reindex (`__reindex_committed` rebuilds the model's `id_to_row` plus indexes, superlinear in one giant txn), so moderate batch sizes beat one all-in-one transaction; an FK is validated against committed rows, so a batch must commit parents before children.
+Grouped ForgeDB beats SQLite and DuckDB at 10k rows at matched durability (10 000 rows re-measured 50.7 s → 373 ms, ~136×; the per-row barrier cost falls from ~10 ms to ~37 µs). Two caveats keep this honest. First, do not compare against the per-row `bulk_load_posts` path — that is the anti-pattern, not a fair number. Second, the residual for one very large transaction is the commit-time full reindex (`__reindex_committed` rebuilds the model's `id_to_row` plus indexes, superlinear in one giant txn), so moderate batch sizes beat one all-in-one transaction. An FK is validated against committed rows plus the rows staged earlier in the same transaction, so a batch can carry parents and their children together as long as each parent is staged first.
 
 ## Reads and traversals
 

@@ -3336,6 +3336,7 @@ pub struct TxHandle<'db> {
     pending_events: Vec<
         (&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, usize, Vec<u8>),
     >,
+    staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
     staged_unique_keys: std::collections::BTreeSet<(&'static str, &'static str, String)>,
     committed: bool,
 }
@@ -3346,6 +3347,7 @@ impl<'db> TxHandle<'db> {
             marks: std::collections::BTreeMap::new(),
             wal_marks: std::collections::BTreeMap::new(),
             pending_events: Vec::new(),
+            staged_rows: std::collections::HashMap::new(),
             staged_unique_keys: std::collections::BTreeSet::new(),
             committed: false,
         }
@@ -3399,6 +3401,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.author.__stage_append(record, false);
+        self.staged_rows.insert(("Author", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Author",
@@ -3418,6 +3421,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.author.__stage_append(record, false);
+        self.staged_rows.insert(("Author", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Author",
@@ -3437,6 +3441,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.author.__stage_append(record, true);
+        self.staged_rows.insert(("Author", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Author",
@@ -3448,12 +3453,42 @@ impl<'db> TxHandle<'db> {
         true
     }
     pub fn get_author(&self, id: Uuid) -> Option<Author> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Author", __id_bytes)) {
+                return self.db.author.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.author.row_count);
         self.db.author.get_at(&__snap, id)
     }
     pub fn all_author(&self) -> Vec<Author> {
         let __snap = forgedb_storage::Snapshot::new(self.db.author.row_count);
-        self.db.author.all_at(&__snap)
+        let mut __rows = self.db.author.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Author")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.author.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn create_post(&mut self, mut record: Post) -> Result<Uuid, TxError> {
         self.__mark_post();
@@ -3506,6 +3541,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.post.__stage_append(record, false);
+        self.staged_rows.insert(("Post", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Post",
@@ -3545,6 +3581,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.post.__stage_append(record, false);
+        self.staged_rows.insert(("Post", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Post",
@@ -3564,6 +3601,7 @@ impl<'db> TxHandle<'db> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
         let __bytes = serde_json::to_vec(&record).unwrap_or_default();
         let __row = self.db.post.__stage_append(record, true);
+        self.staged_rows.insert(("Post", __id_bytes.clone()), __row);
         self.pending_events
             .push((
                 "Post",
@@ -3575,12 +3613,42 @@ impl<'db> TxHandle<'db> {
         true
     }
     pub fn get_post(&self, id: Uuid) -> Option<Post> {
+        if !self.staged_rows.is_empty() {
+            let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+            if let Some(&__row) = self.staged_rows.get(&("Post", __id_bytes)) {
+                return self.db.post.read_at(__row);
+            }
+        }
         let __snap = forgedb_storage::Snapshot::new(self.db.post.row_count);
         self.db.post.get_at(&__snap, id)
     }
     pub fn all_post(&self) -> Vec<Post> {
         let __snap = forgedb_storage::Snapshot::new(self.db.post.row_count);
-        self.db.post.all_at(&__snap)
+        let mut __rows = self.db.post.all_at(&__snap);
+        let mut __staged: Vec<(&Vec<u8>, usize)> = self
+            .staged_rows
+            .iter()
+            .filter(|((__t, _), _)| *__t == "Post")
+            .map(|((_, __ib), __row)| (__ib, *__row))
+            .collect();
+        if __staged.is_empty() {
+            return __rows;
+        }
+        let __staged_ids: std::collections::HashSet<&Vec<u8>> = __staged
+            .iter()
+            .map(|(__ib, _)| *__ib)
+            .collect();
+        __rows
+            .retain(|r| {
+                !__staged_ids.contains(&serde_json::to_vec(&r.id).unwrap_or_default())
+            });
+        __staged.sort_unstable_by_key(|(_, __row)| *__row);
+        for (_, __row) in __staged {
+            if let Some(__rec) = self.db.post.read_at(__row) {
+                __rows.push(__rec);
+            }
+        }
+        __rows
     }
     pub fn commit(mut self) -> Result<(), TxError> {
         let mut __journal: Vec<(String, u64)> = Vec::new();
@@ -3952,8 +4020,8 @@ impl ConcurrentTxHandle {
     }
     pub fn get_author(&self, id: Uuid) -> Option<Author> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Author" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -3967,7 +4035,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.author.all_at(&self.snap.author);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Author" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows
@@ -4109,8 +4180,8 @@ impl ConcurrentTxHandle {
     }
     pub fn get_post(&self, id: Uuid) -> Option<Post> {
         let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-        for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-            if __ib == &__id_bytes {
+        for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+            if *__t == "Post" && __ib == &__id_bytes {
                 if *__del {
                     return None;
                 }
@@ -4124,7 +4195,10 @@ impl ConcurrentTxHandle {
         let __db = self.inner.read().unwrap();
         let mut __rows = __db.post.all_at(&self.snap.post);
         drop(__db);
-        for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+        for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+            if *__t != "Post" {
+                continue;
+            }
             let __id_bytes_ref: &Vec<u8> = __ib;
             if *__del {
                 __rows

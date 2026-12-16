@@ -7853,6 +7853,7 @@ impl RustGenerator {
                 marks: std::collections::BTreeMap<&'static str, usize>,
                 wal_marks: std::collections::BTreeMap<&'static str, u64>,
                 pending_events: Vec<(&'static str, forgedb_changefeed::ChangeKind, Vec<u8>, usize, Vec<u8>)>,
+                staged_rows: std::collections::HashMap<(&'static str, Vec<u8>), usize>,
                 staged_unique_keys:
                     std::collections::BTreeSet<(&'static str, &'static str, String)>,
                 #seq_field
@@ -7866,6 +7867,7 @@ impl RustGenerator {
                         marks: std::collections::BTreeMap::new(),
                         wal_marks: std::collections::BTreeMap::new(),
                         pending_events: Vec::new(),
+                        staged_rows: std::collections::HashMap::new(),
                         staged_unique_keys: std::collections::BTreeSet::new(),
                         #seq_init
                         committed: false,
@@ -8315,8 +8317,8 @@ impl RustGenerator {
 
                 pub fn #get_fn(&self, id: #id_type) -> Option<#model_name> {
                     let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
-                    for (_, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
-                        if __ib == &__id_bytes {
+                    for (__t, _kind, __ib, __bytes, __del) in self.buffer.iter().rev() {
+                        if *__t == #model_tag && __ib == &__id_bytes {
                             if *__del { return None; }
                             return serde_json::from_slice(__bytes).ok();
                         }
@@ -8329,7 +8331,10 @@ impl RustGenerator {
                     let __db = self.inner.read().unwrap();
                     let mut __rows = __db.#field.all_at(&self.snap.#snap_field);
                     drop(__db);
-                    for (_, _kind, __ib, __bytes, __del) in &self.buffer {
+                    for (__t, _kind, __ib, __bytes, __del) in &self.buffer {
+                        if *__t != #model_tag {
+                            continue;
+                        }
                         let __id_bytes_ref: &Vec<u8> = __ib;
                         if *__del {
                             __rows.retain(|r| {
@@ -8691,6 +8696,7 @@ impl RustGenerator {
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                 let __row = self.db.#field.__stage_append(record, false);
+                self.staged_rows.insert((#model_tag, __id_bytes.clone()), __row);
                 self.pending_events.push((#model_tag, forgedb_changefeed::ChangeKind::Inserted, __id_bytes, __row, __bytes));
                 Ok(id)
             }
@@ -8707,6 +8713,7 @@ impl RustGenerator {
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                 let __row = self.db.#field.__stage_append(record, false);
+                self.staged_rows.insert((#model_tag, __id_bytes.clone()), __row);
                 self.pending_events.push((#model_tag, forgedb_changefeed::ChangeKind::Updated, __id_bytes, __row, __bytes));
                 Ok(true)
             }
@@ -8720,18 +8727,46 @@ impl RustGenerator {
                 let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
                 let __bytes = serde_json::to_vec(&record).unwrap_or_default();
                 let __row = self.db.#field.__stage_append(record, true);
+                self.staged_rows.insert((#model_tag, __id_bytes.clone()), __row);
                 self.pending_events.push((#model_tag, forgedb_changefeed::ChangeKind::Deleted, __id_bytes, __row, __bytes));
                 true
             }
 
             pub fn #get_fn(&self, id: #id_type) -> Option<#model_name> {
+                if !self.staged_rows.is_empty() {
+                    let __id_bytes = serde_json::to_vec(&id).unwrap_or_default();
+                    if let Some(&__row) = self.staged_rows.get(&(#model_tag, __id_bytes)) {
+                        return self.db.#field.read_at(__row);
+                    }
+                }
                 let __snap = forgedb_storage::Snapshot::new(self.db.#field.row_count);
                 self.db.#field.get_at(&__snap, id)
             }
 
             pub fn #all_fn(&self) -> Vec<#model_name> {
                 let __snap = forgedb_storage::Snapshot::new(self.db.#field.row_count);
-                self.db.#field.all_at(&__snap)
+                let mut __rows = self.db.#field.all_at(&__snap);
+                let mut __staged: Vec<(&Vec<u8>, usize)> = self
+                    .staged_rows
+                    .iter()
+                    .filter(|((__t, _), _)| *__t == #model_tag)
+                    .map(|((_, __ib), __row)| (__ib, *__row))
+                    .collect();
+                if __staged.is_empty() {
+                    return __rows;
+                }
+                let __staged_ids: std::collections::HashSet<&Vec<u8>> =
+                    __staged.iter().map(|(__ib, _)| *__ib).collect();
+                __rows.retain(|r| {
+                    !__staged_ids.contains(&serde_json::to_vec(&r.#id_field).unwrap_or_default())
+                });
+                __staged.sort_unstable_by_key(|(_, __row)| *__row);
+                for (_, __row) in __staged {
+                    if let Some(__rec) = self.db.#field.read_at(__row) {
+                        __rows.push(__rec);
+                    }
+                }
+                __rows
             }
         }
     }

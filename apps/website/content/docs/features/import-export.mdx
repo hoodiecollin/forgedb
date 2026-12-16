@@ -210,15 +210,11 @@ depend on it from a small binary crate. After reading the source rows into the g
 `User` and `Post` types:
 
 ```rust
-let user_ids = db.transaction(|tx| {
-    let mut ids = HashMap::new();
-    for (old_id, user) in users {
-        ids.insert(old_id, tx.create_user(user)?);
-    }
-    Ok(ids)
-})?;
-
 db.transaction(|tx| {
+    let mut user_ids = HashMap::new();
+    for (old_id, user) in users {
+        user_ids.insert(old_id, tx.create_user(user)?);
+    }
     for (author_id, mut post) in posts {
         post.author = user_ids[&author_id];
         tx.create_post(post)?;
@@ -227,11 +223,10 @@ db.transaction(|tx| {
 })?;
 ```
 
-Commit the parents before you stage the rows that point at them, as above: a child's foreign
-key is checked against committed rows
-([#626](https://github.com/hoodiecollin/forgedb/issues/626)). A transaction is all-or-nothing, so a bad row rolls back
-its whole batch. Batches of about a thousand rows load faster than one very large
-transaction.
+A child can point at a parent created earlier in the same transaction, so a user and their
+posts can load in one batch. Stage the parent before the child. A transaction is
+all-or-nothing, so a bad row rolls back its whole batch. Batches of about a thousand rows load
+faster than one very large transaction.
 
 ## Export over REST
 
